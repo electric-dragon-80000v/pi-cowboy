@@ -41,6 +41,7 @@
  * join and is refused.
  */
 
+import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 import {
@@ -52,12 +53,11 @@ import {
   type ModelEntry,
   type OpencodeLaunchRequest,
 } from "../../harness.js";
-import { subagentLauncherFileFor } from "../../../paths.js";
+import { subagentLauncherBinDirFor } from "../../../paths.js";
 import {
   installPaneLauncher,
   launchEnvBody,
   singleQuoteShellWord,
-  splitMarker,
   type PaneProof,
 } from "../pane-launcher.js";
 import { steerThroughAgentSurface } from "../steer.js";
@@ -121,8 +121,9 @@ const MODEL_FAILURE = "Model unavailable";
  * spawn from reading anyone else's configuration, then the real binary with the
  * pane's own arguments and the task on stdin.
  *
- * Bare `opencode` keeps the pane's `PATH` the authority on which binary runs,
- * and `command` bypasses this very function. The redirect is what delivers a
+ * `"$COWBOY_REAL"` is the binary the wrapper preamble resolved on the pane's
+ * `PATH` past the wrapper itself, so the pane's `PATH` stays the authority on
+ * which binary runs. The redirect is what delivers a
  * multi-line task: it becomes the initial message (opencode reads stdin as the
  * prompt when it is not a terminal), and mini mode then reopens the controlling
  * terminal for input, so later steers still reach the process. A launch with
@@ -148,7 +149,7 @@ function launcherBody(
   explicitConfigFile: string | undefined,
   envFile: string | null,
 ): string {
-  const session = `command opencode "$@" --session ${singleQuoteShellWord(sessionId)}`;
+  const session = `exec "$COWBOY_REAL" "$@" --session ${singleQuoteShellWord(sessionId)}`;
   const command =
     taskFile === null
       ? session
@@ -166,8 +167,8 @@ function launcherBody(
 }
 
 /**
- * The proof that the staged definition is live, read back through the launcher
- * the pane just took.
+ * The proof that the staged definition is live, run inside the wrapper's own
+ * proof mode.
  *
  * opencode runs its own default agent — no system prompt, no permission rules —
  * when the named agent is missing or is not a primary agent, and mini reports
@@ -181,20 +182,22 @@ function launcherBody(
  * The probe names a model no catalogue can resolve, so a definition opencode
  * read is reported by the model's failure and one it did not read is reported by
  * the agent's, in that order, without a model request ever being made. The
- * marker rides split, because a pane that echoes the command's own text must
- * not be able to answer the proof with that echo.
+ * proof reaches the real binary through `"$COWBOY_REAL"` — the bare name
+ * would resolve to the wrapper itself and run the launch instead of the probe.
+ * The typed proof command names only the wrapper's path, so the pane's echo
+ * of it can never produce the token.
  */
 function definitionProof(subagentId: string): PaneProof {
   const command = [
-    `${OPENCODE_COMMAND} run --standalone`,
+    '"$COWBOY_REAL" run --standalone',
     `--agent ${singleQuoteShellWord(subagentId)}`,
     `--model ${singleQuoteShellWord(PROOF_MODEL)}`,
     `${singleQuoteShellWord(PROOF_MESSAGE)} 2>&1`,
     `| grep -q ${singleQuoteShellWord(MODEL_FAILURE)}`,
-    `&& echo ${splitMarker(DEFINITION_READY_MARKER)}`,
+    `&& echo ${DEFINITION_READY_MARKER}`,
   ].join(" ");
   return {
-    command,
+    body: command,
     output: DEFINITION_READY_MARKER,
     timeoutMs: DEFINITION_PROOF_TIMEOUT_MS,
     failure: `failed to prepare the pane: \`${OPENCODE_COMMAND} run --standalone --agent ${subagentId}\` never reported the staged definition — the definition staged for ${subagentId} is missing, unreadable, or not a primary agent, and opencode would run its own default agent instead. The agent did not start.`,
@@ -471,9 +474,13 @@ export const opencodeHarness: Harness<OpencodeLaunchRequest, OpencodeConfig> = {
       configInclude: config.configInclude,
     });
     await installPaneLauncher(pane, paneId, {
-      file: subagentLauncherFileFor(launch.subagentId),
+      file: path.join(
+        subagentLauncherBinDirFor(launch.subagentId),
+        OPENCODE_COMMAND,
+      ),
       commandName: OPENCODE_COMMAND,
-      body: launcherBody(
+      binary: OPENCODE_COMMAND,
+      script: launcherBody(
         configDir,
         sessionId,
         launch.taskFile,

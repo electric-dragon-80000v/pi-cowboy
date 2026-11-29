@@ -47,7 +47,6 @@ import {
 } from "../src/agents/harness/opencode/staging.js";
 import { probed, unprobed } from "../src/availability.js";
 import type { PaneControl } from "../src/agents/agent-host.js";
-import { sourcedLines } from "./sourced-file.js";
 
 /** The vocabulary one session builds; read here through the names the registry module used to export. */
 const harnesses = createHarnessRegistry();
@@ -83,10 +82,26 @@ const PANE: PaneControl = {
     waitForPaneOutputMock(PI, paneId, output, timeoutMs),
 };
 
-/** The pane and the staged lines behind the nth command typed into it. */
-function sourced(call: number): { paneId: unknown; lines: string[] } {
+/** The raw command the nth `pane run` typed into the pane. */
+function typed(call: number): { paneId: unknown; command: string } {
   const [, paneId, command] = runInPaneMock.mock.calls[call]!;
-  return { paneId, lines: sourcedLines(command) };
+  return { paneId, command: command as string };
+}
+
+/**
+ * The wrapper a prepare staged for one shadowed command, read back from the
+ * redirected staging root. The install probes the shadowed name rather than
+ * the file, so only the staged bytes say what the pane will run.
+ */
+function stagedWrapper(command: string): { file: string; text: string } {
+  const file = join(tmpRoot, "pi-cowboy", "esp02hpw", "bin", command);
+  return { file, text: readFileSync(file, "utf-8") };
+}
+
+/** The `PATH` export plus probe the install types for one shadowed command. */
+function installFor(command: string): string {
+  const binDir = join(tmpRoot, "pi-cowboy", "esp02hpw", "bin");
+  return `export PATH='${binDir}':"$PATH"; ${command} --cowboy-probe`;
 }
 
 /**
@@ -376,21 +391,29 @@ describe("prepare", () => {
     waitForPaneOutputMock.mockReset().mockResolvedValue(undefined);
   });
 
-  it("does nothing for pi: real pi is already the pane's `pi`", async () => {
+  it("installs the pi wrapper even with no env: the wrapper carries herdr's pi identity", async () => {
     await harnessFor("pi").prepare(prepareRequest("pi", "w1:p1"));
-    expect(runInPaneMock).not.toHaveBeenCalled();
-    expect(waitForPaneOutputMock).not.toHaveBeenCalled();
+    expect(typed(0)).toEqual({ paneId: "w1:p1", command: installFor("pi") });
+    const wrapper = stagedWrapper("pi");
+    expect(wrapper.text).toContain("export HERDR_AGENT=pi");
+    expect(wrapper.text).toContain('exec "$COWBOY_REAL" "$@"');
+    expect(waitForPaneOutputMock).toHaveBeenCalledWith(
+      PI,
+      "w1:p1",
+      "PI_ENV_VERIFIED",
+      expect.any(Number),
+    );
   });
 
-  it("plants the pi launcher in the pane for pig and confirms its body landed", async () => {
+  it("plants the pi wrapper in the pane for pig and confirms its probe landed", async () => {
     await harnessFor("pig").prepare(prepareRequest("pig", "w1:p9"));
-    expect(sourced(0).paneId).toBe("w1:p9");
-    expect(sourced(0).lines[0]).toBe(
-      'pi() { : "PIG_LAUNCHER_8f9a2b"; pig "$@"; }',
-    );
-    expect(sourced(0).lines[1]).toBe(
-      'typeset -f pi 2>/dev/null | grep -q "PIG_LAUNCHER_8f9a2b" && echo PIG_""VERIFIED',
-    );
+    expect(typed(0)).toEqual({ paneId: "w1:p9", command: installFor("pi") });
+    const wrapper = stagedWrapper("pi");
+    expect(wrapper.text).toContain("# PIG_LAUNCHER_8f9a2b");
+    expect(wrapper.text).toContain("export HERDR_AGENT=pi");
+    expect(wrapper.text).toContain('exec "$COWBOY_REAL" "$@"');
+    expect(wrapper.text).not.toContain("pi()");
+    expect(wrapper.text).not.toContain("typeset");
     expect(waitForPaneOutputMock).toHaveBeenCalledWith(
       PI,
       "w1:p9",
@@ -399,15 +422,12 @@ describe("prepare", () => {
     );
   });
 
-  it("plants its own pi launcher in the pane for pi-bolt and confirms its body landed", async () => {
+  it("plants its own pi wrapper in the pane for pi-bolt and confirms its probe landed", async () => {
     await harnessFor("pi-bolt").prepare(prepareRequest("pi-bolt", "w1:p9"));
-    expect(sourced(0).paneId).toBe("w1:p9");
-    expect(sourced(0).lines[0]).toBe(
-      'pi() { : "PI_BOLT_LAUNCHER_5e1c7a"; pi-bolt "$@"; }',
-    );
-    expect(sourced(0).lines[1]).toBe(
-      'typeset -f pi 2>/dev/null | grep -q "PI_BOLT_LAUNCHER_5e1c7a" && echo PI_""BOLT_VERIFIED',
-    );
+    expect(typed(0)).toEqual({ paneId: "w1:p9", command: installFor("pi") });
+    const wrapper = stagedWrapper("pi");
+    expect(wrapper.text).toContain("# PI_BOLT_LAUNCHER_5e1c7a");
+    expect(wrapper.text).toContain('exec "$COWBOY_REAL" "$@"');
     expect(waitForPaneOutputMock).toHaveBeenCalledWith(
       PI,
       "w1:p9",
@@ -416,17 +436,17 @@ describe("prepare", () => {
     );
   });
 
-  it("verifies each pi-compatible harness against its own signature", async () => {
+  it("proves each pi-compatible harness through its own wrapper", async () => {
     await harnessFor("pig").prepare(prepareRequest("pig", "w1:p1"));
-    const pigVerify = sourced(0).lines[1];
+    const pigWrapper = stagedWrapper("pi").text;
     runInPaneMock.mockClear();
 
     await harnessFor("pi-bolt").prepare(prepareRequest("pi-bolt", "w1:p2"));
-    const boltVerify = sourced(0).lines[1];
+    const boltWrapper = stagedWrapper("pi").text;
 
-    expect(pigVerify).toContain("PIG_LAUNCHER_8f9a2b");
-    expect(boltVerify).toContain("PI_BOLT_LAUNCHER_5e1c7a");
-    expect(boltVerify).not.toContain("PIG_LAUNCHER_8f9a2b");
+    expect(pigWrapper).toContain("PIG_LAUNCHER_8f9a2b");
+    expect(boltWrapper).toContain("PI_BOLT_LAUNCHER_5e1c7a");
+    expect(boltWrapper).not.toContain("PIG_LAUNCHER_8f9a2b");
   });
 
   it("retries a lost `pane run` and fails loud when the launcher never lands", async () => {
@@ -442,7 +462,7 @@ describe("prepare", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     await assertion;
 
-    // One sourced launcher per attempt.
+    // One install per attempt.
     expect(runInPaneMock.mock.calls.length).toBe(5);
   });
 });
@@ -494,13 +514,19 @@ describe("prepare: opencode", () => {
     const { sessionId } = JSON.parse(
       readFileSync(join(configDir, "session.json"), "utf-8"),
     ) as { sessionId: string };
-    expect(sourced(0).paneId).toBe("w1:p9");
-    expect(sourced(0).lines[0]).toBe(
-      `opencode() { : "OPENCODE_LAUNCHER_7d3e91"; unset OPENCODE_CONFIG; unset OPENCODE_CONFIG_CONTENT; export OPENCODE_CONFIG_DIR='${configDir}'; export OPENCODE_DISABLE_PROJECT_CONFIG=1; export OPENCODE_DISABLE_AUTOUPDATE=1; command opencode "$@" --session '${sessionId}' < '${taskFile}'; }`,
+    expect(typed(0)).toEqual({
+      paneId: "w1:p9",
+      command: installFor("opencode"),
+    });
+    const wrapper = stagedWrapper("opencode");
+    expect(wrapper.text).toContain("# OPENCODE_LAUNCHER_7d3e91");
+    expect(wrapper.text).toContain("unset OPENCODE_CONFIG");
+    expect(wrapper.text).toContain(`export OPENCODE_CONFIG_DIR='${configDir}'`);
+    expect(wrapper.text).toContain(
+      `exec "$COWBOY_REAL" "$@" --session '${sessionId}' < '${taskFile}'`,
     );
-    expect(sourced(0).lines[1]).toBe(
-      'typeset -f opencode 2>/dev/null | grep -q "OPENCODE_LAUNCHER_7d3e91" && echo OPENCODE_""VERIFIED',
-    );
+    expect(wrapper.text).not.toContain("opencode()");
+    expect(wrapper.text).not.toContain("typeset");
     expect(waitForPaneOutputMock).toHaveBeenCalledWith(
       PI,
       "w1:p9",
@@ -531,10 +557,15 @@ describe("prepare: opencode", () => {
     const { sessionId } = JSON.parse(
       readFileSync(join(configDir, "session.json"), "utf-8"),
     ) as { sessionId: string };
-    expect(sourced(0).paneId).toBe("w1:p9");
-    expect(sourced(0).lines[0]).toBe(
-      `opencode() { : "OPENCODE_LAUNCHER_7d3e91"; unset OPENCODE_CONFIG; unset OPENCODE_CONFIG_CONTENT; export OPENCODE_CONFIG_DIR='${configDir}'; export OPENCODE_DISABLE_PROJECT_CONFIG=1; export OPENCODE_DISABLE_AUTOUPDATE=1; command opencode "$@" --session '${sessionId}'; }`,
+    expect(typed(0)).toEqual({
+      paneId: "w1:p9",
+      command: installFor("opencode"),
+    });
+    const wrapper = stagedWrapper("opencode");
+    expect(wrapper.text).toContain(
+      `exec "$COWBOY_REAL" "$@" --session '${sessionId}'`,
     );
+    expect(wrapper.text).not.toContain("< '");
   });
 
   it("sources the launch's staged env on the command that runs opencode", async () => {
@@ -554,10 +585,11 @@ describe("prepare: opencode", () => {
       ),
     ) as { sessionId: string };
     // The values stay in the env file; the launcher names only its path.
-    expect(sourced(0).lines[0]).toContain(
-      `( . '${ENV_FILE}' && { command opencode "$@" --session '${sessionId}' < '${taskFile}'; } )`,
+    const wrapper = stagedWrapper("opencode");
+    expect(wrapper.text).toContain(
+      `( . '${ENV_FILE}' && { exec "$COWBOY_REAL" "$@" --session '${sessionId}' < '${taskFile}'; } )`,
     );
-    expect(sourced(0).lines[0]).not.toContain("REVIEW_MODE");
+    expect(wrapper.text).not.toContain("REVIEW_MODE");
   });
 
   it("points the launcher at the staged copy of an explicit config file", async () => {
@@ -571,7 +603,7 @@ describe("prepare: opencode", () => {
     await prepareOpencode();
 
     const configDir = opencodeConfigDir("esp02hpw");
-    expect(sourced(0).lines[0]).toContain(
+    expect(stagedWrapper("opencode").text).toContain(
       `export OPENCODE_CONFIG='${join(configDir, "explicit-config.json")}'`,
     );
     expect(
@@ -622,14 +654,17 @@ describe("prepare: opencode", () => {
   it("reads the definition back through a private server and requires the staged agent", async () => {
     await prepareOpencode();
 
-    expect(sourced(1)).toEqual({
+    // The proof runs by the wrapper's path, never typed as shell syntax, and
+    // reaches the real binary past the shadow — the bare name would run the
+    // wrapper itself instead of the probe.
+    const wrapperFile = stagedWrapper("opencode").file;
+    expect(typed(1)).toEqual({
       paneId: "w1:p9",
-      lines: [
-        "opencode run --standalone --agent 'esp02hpw' --model 'pi-cowboy/opencode-definition-proof' 'definition probe' 2>&1 | grep -q 'Model unavailable' && echo OPENCODE_\"\"DEFINITION_VERIFIED",
-      ],
+      command: `'${wrapperFile}' --cowboy-proof`,
     });
-    // The marker is waited for unbroken, and the staged command carries it
-    // split so an echo of the command's text cannot answer.
+    expect(stagedWrapper("opencode").text).toContain(
+      `"$COWBOY_REAL" run --standalone --agent 'esp02hpw' --model 'pi-cowboy/opencode-definition-proof' 'definition probe' 2>&1 | grep -q 'Model unavailable' && echo OPENCODE_DEFINITION_VERIFIED`,
+    );
     expect(waitForPaneOutputMock).toHaveBeenCalledWith(
       PI,
       "w1:p9",
@@ -716,16 +751,20 @@ describe("prepare: codex", () => {
     });
   }
 
-  it("plants the launcher that appends the task as the positional prompt", async () => {
+  it("plants the wrapper that appends the task as the positional prompt", async () => {
     await prepareCodex();
 
-    expect(sourced(0).paneId).toBe("w1:p9");
-    expect(sourced(0).lines[0]).toBe(
-      `codex() { : "CODEX_LAUNCHER_3f8a1c"; command codex "$@" "$(cat '${taskFile}')"; }`,
+    expect(typed(0)).toEqual({
+      paneId: "w1:p9",
+      command: installFor("codex"),
+    });
+    const wrapper = stagedWrapper("codex");
+    expect(wrapper.text).toContain("# CODEX_LAUNCHER_3f8a1c");
+    expect(wrapper.text).toContain(
+      `exec "$COWBOY_REAL" "$@" "$(cat '${taskFile}')"`,
     );
-    expect(sourced(0).lines[1]).toBe(
-      'typeset -f codex 2>/dev/null | grep -q "CODEX_LAUNCHER_3f8a1c" && echo CODEX_""VERIFIED',
-    );
+    expect(wrapper.text).not.toContain("codex()");
+    expect(wrapper.text).not.toContain("typeset");
     expect(waitForPaneOutputMock).toHaveBeenCalledWith(
       PI,
       "w1:p9",
@@ -744,16 +783,16 @@ describe("prepare: codex", () => {
       config: undefined,
     });
 
-    expect(sourced(0).paneId).toBe("w1:p9");
-    expect(sourced(0).lines[0]).toBe(
-      `codex() { : "CODEX_LAUNCHER_3f8a1c"; ( . '${ENV_FILE}' && { command codex "$@" "$(cat '${taskFile}')"; } ); }`,
+    expect(typed(0).paneId).toBe("w1:p9");
+    expect(stagedWrapper("codex").text).toContain(
+      `( . '${ENV_FILE}' && { exec "$COWBOY_REAL" "$@" "$(cat '${taskFile}')"; } )`,
     );
   });
 
-  it("proves nothing past the launcher: the function is the whole of the pane state", async () => {
+  it("proves nothing past the wrapper: the wrapper is the whole of the pane state", async () => {
     await prepareCodex();
 
-    // One define plus one verify; codex stages nothing to read back.
+    // One install; codex stages nothing to read back.
     expect(runInPaneMock).toHaveBeenCalledTimes(1);
   });
 
@@ -767,10 +806,9 @@ describe("prepare: codex", () => {
       config: undefined,
     });
 
-    expect(sourced(0).paneId).toBe("w1:p9");
-    expect(sourced(0).lines[0]).toBe(
-      'codex() { : "CODEX_LAUNCHER_3f8a1c"; command codex "$@"; }',
-    );
+    expect(typed(0).paneId).toBe("w1:p9");
+    expect(stagedWrapper("codex").text).toContain('exec "$COWBOY_REAL" "$@"');
+    expect(stagedWrapper("codex").text).not.toContain("cat '");
   });
 });
 
@@ -782,24 +820,23 @@ describe("env overrides", () => {
     });
 
     // A subshell: the variables reach the binary and not the pane's shell.
-    expect(sourced(0).paneId).toBe("w1:p9");
-    expect(sourced(0).lines[0]).toBe(
-      `pi() { : "PIG_LAUNCHER_8f9a2b"; ( . '${ENV_FILE}' && { pig "$@"; } ); }`,
+    expect(typed(0).paneId).toBe("w1:p9");
+    expect(stagedWrapper("pi").text).toContain(
+      `( . '${ENV_FILE}' && { exec "$COWBOY_REAL" "$@"; } )`,
     );
   });
 
-  it("installs a launcher for pi only when the launch carries env", async () => {
+  it("installs the pi wrapper with the staged env when the launch carries env", async () => {
     await harnessFor("pi").prepare({
       ...prepareRequest("pi", "w1:p9"),
       launch: { ...PI_FAMILY_LAUNCH, envFile: ENV_FILE },
     });
 
-    expect(sourced(0).paneId).toBe("w1:p9");
-    expect(sourced(0).lines[0]).toBe(
-      `pi() { : "PI_ENV_LAUNCHER_4c7d19"; ( . '${ENV_FILE}' && { command pi "$@"; } ); }`,
-    );
-    expect(sourced(0).lines[1]).toBe(
-      'typeset -f pi 2>/dev/null | grep -q "PI_ENV_LAUNCHER_4c7d19" && echo PI_""ENV_VERIFIED',
+    expect(typed(0).paneId).toBe("w1:p9");
+    const wrapper = stagedWrapper("pi");
+    expect(wrapper.text).toContain("# PI_ENV_LAUNCHER_4c7d19");
+    expect(wrapper.text).toContain(
+      `( . '${ENV_FILE}' && { exec "$COWBOY_REAL" "$@"; } )`,
     );
   });
 

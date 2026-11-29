@@ -434,13 +434,10 @@ export function createHerdrHost(pi: ExtensionAPI): AgentHost {
     // free in this placement's checkout, and a caller's base name (the branch)
     // is shared by every agent there.
     start: async (ref, options) => {
-      // Herdr's pi screen manifest keys on this variable, and a launcher that
-      // forwards `pi` to another binary does not set it. Typed into the pane so
-      // the shell passes it to the process herdr starts; the pane keeps it after
-      // the agent exits, which is herdr's own pane vocabulary.
-      if (options.agentMultiplexerKind === "pi") {
-        await runInPane(pi, ref.paneId, "export HERDR_AGENT=pi");
-      }
+      // Herdr's pi screen manifest keys on `HERDR_AGENT=pi` in the child's
+      // environment. Every kind-`pi` wrapper exports it before handing the
+      // launch to its binary, so nothing is typed into the pane here — the
+      // pane's interactive shell is never asked to speak any one dialect.
       await startAgent(pi, {
         name: ref.name,
         paneId: ref.paneId,

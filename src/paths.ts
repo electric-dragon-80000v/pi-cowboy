@@ -114,9 +114,27 @@ export function subagentEnvFileFor(agentId: string): string {
  */
 const SUBAGENT_LAUNCHER_FILE_NAME = "launcher.sh";
 
+/**
+ * The directory a launch's executable wrappers live in: one `bin/<command>`
+ * per shadowed command, prepended to the pane's `PATH` so the multiplexer's
+ * command resolves to the staged wrapper rather than a `PATH` binary.
+ */
+const SUBAGENT_LAUNCHER_BIN_DIR_NAME = "bin";
+
 /** Canonical launcher file for a subagent ID. */
 export function subagentLauncherFileFor(agentId: string): string {
   return path.join(subagentResultDirFor(agentId), SUBAGENT_LAUNCHER_FILE_NAME);
+}
+
+/**
+ * The directory a launch's executable wrappers are staged in. The pane's
+ * `PATH` is pointed here so a shadowed command resolves to the wrapper.
+ */
+export function subagentLauncherBinDirFor(agentId: string): string {
+  return path.join(
+    subagentResultDirFor(agentId),
+    SUBAGENT_LAUNCHER_BIN_DIR_NAME,
+  );
 }
 
 /** Canonical task file for a subagent ID — the `@<file>` initial message. */

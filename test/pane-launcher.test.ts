@@ -1,35 +1,42 @@
 /**
- * pane-launcher.test.ts — the pane-launcher install: stage the function and its
- * read-back in a file, have the pane source it until the marker proves the body
- * landed, retry a lost `pane run`, then fail loud in the function's own name —
- * and, for a harness whose launch state is more than the function, source the
- * caller's staged proof once the launcher is up.
+ * pane-launcher.test.ts — the pane-launcher install: stage an executable
+ * wrapper, point the pane's `PATH` at it until the probe proves the shadowed
+ * command answers, retry a lost `pane run`, then fail loud in the
+ * wrapper's own name — and, for a harness whose launch state is more than the
+ * wrapper, run the caller's proof in the wrapper's proof mode once it is up.
  *
  * The install is named by its caller, so these tests exercise a harness that
- * is not the pi family: nothing here may depend on the function being `pi`. The
+ * is not the pi family: nothing here may depend on the wrapper being `pi`. The
  * pane is reached through the multiplexer's neutral `PaneControl`, so this test
  * hands the install a recording stand-in and never touches herdr.
  */
 
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaneControl } from "../src/agents/agent-host.js";
 import {
   installPaneLauncher,
-  singleQuoteShellWord,
   type PaneLauncherSpec,
 } from "../src/agents/harness/pane-launcher.js";
-import { sourcedLines } from "./sourced-file.js";
 
-/** This test's staging root; the launcher file sits in a directory inside it. */
+/** This test's staging root; the wrapper sits in a `bin/` directory inside it. */
 let root: string;
 let SPEC: PaneLauncherSpec;
 
 const LAUNCHER: Omit<PaneLauncherSpec, "file"> = {
   commandName: "codex",
-  body: 'codex "$@"',
+  binary: "codex",
+  script: 'exec "$COWBOY_REAL" "$@"',
   signature: "CODEX_LAUNCHER_1a2b3c",
   readyMarker: "CODEX_VERIFIED",
 };
@@ -63,7 +70,7 @@ function makePane() {
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "cowboy-launcher-"));
   // A directory the install has to create: a harness names a path, not a tree.
-  SPEC = { ...LAUNCHER, file: join(root, "abc", "launcher.sh") };
+  SPEC = { ...LAUNCHER, file: join(root, "abc", "bin", "codex") };
 });
 
 afterEach(() => {
@@ -72,7 +79,7 @@ afterEach(() => {
 });
 
 describe("installPaneLauncher", () => {
-  it("types only the command that sources the staged launcher", async () => {
+  it("types the PATH export plus the shadowed probe, and nothing else", async () => {
     const { pane, run } = makePane();
 
     await installPaneLauncher(pane, "w1:p1", SPEC);
@@ -80,50 +87,78 @@ describe("installPaneLauncher", () => {
     expect(run).toHaveBeenNthCalledWith(
       1,
       "w1:p1",
-      `. ${singleQuoteShellWord(SPEC.file)}`,
+      `export PATH='${join(root, "abc", "bin")}':"$PATH"; codex --cowboy-probe`,
     );
   });
 
   it("quotes a staged path that holds a single quote", async () => {
     const { pane, run } = makePane();
-    const file = join(root, "it's", "launcher.sh");
+    const file = join(root, "it's", "bin", "codex");
 
     await installPaneLauncher(pane, "w1:p1", { ...SPEC, file });
 
+    const quoted = `'${join(root, "it's", "bin").replaceAll("'", "'\\''")}'`;
     expect(run).toHaveBeenNthCalledWith(
       1,
       "w1:p1",
-      `. '${file.replaceAll("'", "'\\''")}'`,
-    );
-    // The quoted path still names the staged file.
-    expect(sourcedLines(run.mock.calls[0]![1])[0]).toContain(
-      "CODEX_LAUNCHER_1a2b3c",
+      `export PATH=${quoted}:"$PATH"; codex --cowboy-probe`,
     );
   });
 
-  it("stages the body as a function of the name it is given, then its read-back", async () => {
-    const { pane, run, waitForOutput } = makePane();
-
-    await installPaneLauncher(pane, "w1:p1", SPEC);
-
-    // The marker rides split, so an echo of the staged text cannot produce it.
-    expect(sourcedLines(run.mock.calls[0]![1])).toEqual([
-      'codex() { : "CODEX_LAUNCHER_1a2b3c"; codex "$@"; }',
-      'typeset -f codex 2>/dev/null | grep -q "CODEX_LAUNCHER_1a2b3c" && echo CODEX_""VERIFIED',
-    ]);
-    expect(waitForOutput).toHaveBeenCalledWith(
-      "w1:p1",
-      "CODEX_VERIFIED",
-      expect.any(Number),
-    );
-  });
-
-  it("stages the launcher owner-only", async () => {
+  it("stages the wrapper as an executable script that resolves past itself", async () => {
     const { pane } = makePane();
 
     await installPaneLauncher(pane, "w1:p1", SPEC);
 
-    expect(statSync(SPEC.file).mode & 0o777).toBe(0o600);
+    const staged = readFileSync(SPEC.file, "utf-8");
+    expect(staged).toContain("#!/bin/sh");
+    expect(staged).toContain("# CODEX_LAUNCHER_1a2b3c");
+    expect(staged).toContain("--cowboy-probe");
+    expect(staged).toContain("CODEX_VERIFIED");
+    // The launch hands to the resolved binary, never to the bare name (which
+    // would resolve to the wrapper itself now that it shadows the PATH).
+    expect(staged).toContain('exec "$COWBOY_REAL" "$@"');
+    expect(staged).not.toContain("command codex");
+    // Owner-only and executable, so the pane can run it by path.
+    expect(statSync(SPEC.file).mode & 0o777).toBe(0o700);
+    // The staged file is valid shell.
+    execFileSync("/bin/sh", ["-n", SPEC.file]);
+  });
+
+  it("answers the probe when the staged wrapper runs", async () => {
+    const { pane } = makePane();
+
+    await installPaneLauncher(pane, "w1:p1", SPEC);
+
+    const out = execFileSync(SPEC.file, ["--cowboy-probe"], {
+      encoding: "utf-8",
+    });
+    expect(out.trim()).toBe("CODEX_VERIFIED");
+  });
+
+  it("hands the launch to the real binary past the wrapper itself", async () => {
+    const { pane } = makePane();
+    const realDir = join(root, "real");
+    mkdirSync(realDir, { recursive: true });
+    const realBin = join(realDir, "codex");
+    writeFileSync(realBin, '#!/bin/sh\necho "REAL_CODEX $*"\n', {
+      mode: 0o755,
+    });
+
+    await installPaneLauncher(pane, "w1:p1", SPEC);
+
+    // The wrapper's own directory shadows the real one, exactly as the typed
+    // `export PATH` arranges in the pane; without the self-skip the wrapper
+    // would hand the launch to itself. The timeout bounds that failure.
+    const out = execFileSync(SPEC.file, ["hello"], {
+      encoding: "utf-8",
+      timeout: 5_000,
+      env: {
+        ...process.env,
+        PATH: `${join(root, "abc", "bin")}${delimiter}${realDir}${delimiter}/usr/bin${delimiter}/bin`,
+      },
+    });
+    expect(out.trim()).toBe("REAL_CODEX hello");
   });
 
   it("stops after the first install the pane confirms", async () => {
@@ -134,7 +169,7 @@ describe("installPaneLauncher", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it("retries a run the pane never evaluated and fails loud in the function's name", async () => {
+  it("retries a run the pane never evaluated and fails loud in the command's name", async () => {
     vi.useFakeTimers();
     const { pane, run, timeOutWhen } = makePane();
     timeOutWhen(() => true);
@@ -146,20 +181,20 @@ describe("installPaneLauncher", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     await assertion;
 
-    // One sourced launcher per attempt.
+    // One install per attempt.
     expect(run).toHaveBeenCalledTimes(5);
   });
 });
 
 describe("installPaneLauncher proof", () => {
   const PROOF = {
-    command: "codex agent list | grep -x 'abc (primary)'",
+    body: "test -r '/staged/definition' && echo 'abc (primary)'",
     output: "abc (primary)",
     timeoutMs: 5_000,
     failure: "the staged codex definition is not live",
   };
 
-  it("sources the caller's staged proof once the launcher has landed", async () => {
+  it("runs the caller's proof by the wrapper's path once the wrapper has landed", async () => {
     const { pane, run, waitForOutput } = makePane();
 
     await installPaneLauncher(pane, "w1:p1", { ...SPEC, proof: PROOF });
@@ -167,17 +202,34 @@ describe("installPaneLauncher proof", () => {
     expect(run).toHaveBeenNthCalledWith(
       2,
       "w1:p1",
-      `. ${singleQuoteShellWord(`${SPEC.file}.proof`)}`,
+      `'${SPEC.file}' --cowboy-proof`,
     );
-    expect(sourcedLines(run.mock.calls[1]![1])).toEqual([
-      "codex agent list | grep -x 'abc (primary)'",
-    ]);
     expect(waitForOutput).toHaveBeenCalledWith("w1:p1", "abc (primary)", 5_000);
+  });
+
+  it("runs the proof body in proof mode and exits before the launch", async () => {
+    const { pane } = makePane();
+
+    await installPaneLauncher(pane, "w1:p1", {
+      ...SPEC,
+      proof: {
+        body: "echo 'abc (primary)'",
+        output: "abc (primary)",
+        timeoutMs: 5_000,
+        failure: "the staged codex definition is not live",
+      },
+    });
+
+    const out = execFileSync(SPEC.file, ["--cowboy-proof"], {
+      encoding: "utf-8",
+      timeout: 5_000,
+    });
+    expect(out.trim()).toBe("abc (primary)");
   });
 
   it("fails with the caller's message when the proof never answers, without retrying the install", async () => {
     const { pane, run, timeOutWhen } = makePane();
-    // The launcher's own verification passes; only the proof's answer is missing.
+    // The wrapper's own probe passes; only the proof's answer is missing.
     timeOutWhen((output) => output === "abc (primary)");
 
     await expect(

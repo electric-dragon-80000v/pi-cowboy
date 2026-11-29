@@ -8,8 +8,9 @@
  * thing a real binary cannot be handed any other way.
  */
 
+import path from "node:path";
 import { type Harness, type PiFamilyLaunchRequest } from "../harness.js";
-import { subagentLauncherFileFor } from "../../paths.js";
+import { subagentLauncherBinDirFor } from "../../paths.js";
 import { installPaneLauncher, launchEnvBody } from "./pane-launcher.js";
 import { buildPiLaunchArgs, piFamilyListModels } from "./pi-compatible.js";
 import { readHandoverRecordsOf } from "./pi-session.js";
@@ -24,11 +25,15 @@ const PI_ENV_LAUNCHER_SIGNATURE = "PI_ENV_LAUNCHER_4c7d19";
 const PI_ENV_READY_MARKER = "PI_ENV_VERIFIED";
 
 /**
- * Real pi is already the pane shell's `pi`: it is always launchable, and it
- * needs no launcher unless the spawn carries env overrides — a real binary
- * cannot be handed a per-launch environment any other way. Its argv is the
- * family's shared assembly — pi is the family's namesake — and its model list
- * is the family's shared catalog.
+ * Real pi is already the pane shell's `pi`, so it is always launchable, but
+ * every launch still installs the wrapper: herdr's pi screen keys on
+ * `HERDR_AGENT`, and the wrapper is what hands it to the child — typing the
+ * export into the pane would be interactive-shell syntax again. A launch with
+ * no env overrides hands through to the real binary unchanged; a launch with
+ * overrides sources them in the wrapper, which is the one way a real binary
+ * takes a per-launch environment. Its argv is the family's shared assembly —
+ * pi is the family's namesake — and its model list is the family's shared
+ * catalog.
  */
 export const piHarness: Harness<PiFamilyLaunchRequest> = {
   agentMultiplexerKind: "pi",
@@ -39,13 +44,14 @@ export const piHarness: Harness<PiFamilyLaunchRequest> = {
   reservedEnvVars: () => piStore.reservedNames,
   readHandoverRecords: readHandoverRecordsOf(piStore),
   async prepare({ pane, paneId, launch }): Promise<void> {
-    // Nothing to hand over, no launcher: the pane's own `pi` is already the
-    // binary, and its environment is the whole answer.
-    if (launch.envFile === null) return;
     await installPaneLauncher(pane, paneId, {
-      file: subagentLauncherFileFor(launch.subagentId),
+      file: path.join(subagentLauncherBinDirFor(launch.subagentId), "pi"),
       commandName: "pi",
-      body: launchEnvBody(launch.envFile, 'command pi "$@"'),
+      binary: "pi",
+      script: [
+        "export HERDR_AGENT=pi",
+        launchEnvBody(launch.envFile, 'exec "$COWBOY_REAL" "$@"'),
+      ].join("\n"),
       signature: PI_ENV_LAUNCHER_SIGNATURE,
       readyMarker: PI_ENV_READY_MARKER,
     });

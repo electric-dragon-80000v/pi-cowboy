@@ -15,6 +15,7 @@ import {
   modelListEntries,
   modelListNotice,
   singleQuoteShellWord,
+  subagentLauncherBinDirFor,
   subagentLauncherFileFor,
 } from "../src/plugin/index.js";
 import type {
@@ -94,24 +95,32 @@ describe("the plugin subpath's pane launcher", () => {
       waitForOutput: async () => {},
     };
     const spec: PaneLauncherSpec = {
-      file: join(root, "launcher.sh"),
+      file: join(root, "bin", "my-cli"),
       commandName: "my-cli",
-      body: launchEnvBody("/spawn/a/env.sh", 'command my-cli "$@"'),
+      binary: "my-cli",
+      script: launchEnvBody("/spawn/a/env.sh", 'exec "$COWBOY_REAL" "$@"'),
       signature: "MY_CLI_LAUNCHER_1a2b3c",
       readyMarker: "MY_CLI_VERIFIED",
     };
 
     await installPaneLauncher(pane, "w1:p1", spec);
 
-    expect(typed).toEqual([`. '${spec.file}'`]);
+    const binDir = join(root, "bin");
+    expect(typed).toEqual([
+      `export PATH='${binDir}':"$PATH"; my-cli --cowboy-probe`,
+    ]);
     const staged = readFileSync(spec.file, "utf8");
-    expect(staged).toContain('my-cli() { : "MY_CLI_LAUNCHER_1a2b3c";');
-    expect(staged).toContain('command my-cli "$@"');
+    expect(staged).toContain("#!/bin/sh");
+    expect(staged).toContain("# MY_CLI_LAUNCHER_1a2b3c");
+    expect(staged).toContain('exec "$COWBOY_REAL" "$@"');
+    expect(staged).not.toContain("my-cli()");
+    expect(staged).not.toContain("typeset");
   });
 
   it("names the launcher's file inside the spawn's staging directory", () => {
     expect(subagentLauncherFileFor("abc12345")).toMatch(
       /abc12345\/launcher\.sh$/,
     );
+    expect(subagentLauncherBinDirFor("abc12345")).toMatch(/abc12345\/bin$/);
   });
 });

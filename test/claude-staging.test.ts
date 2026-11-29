@@ -43,7 +43,6 @@ import {
   removeClaudeStaging,
   writeClaudeStaging,
 } from "../src/agents/harness/claude/staging.js";
-import { sourcedLines } from "./sourced-file.js";
 
 const { runInPaneMock, waitForPaneOutputMock } = vi.hoisted(() => ({
   runInPaneMock: vi.fn(),
@@ -94,10 +93,20 @@ const PANE: PaneControl = {
     waitForPaneOutputMock(PI, paneId, output, timeoutMs),
 };
 
-/** The pane and the staged lines behind the nth command typed into it. */
-function sourced(call: number): { paneId: unknown; lines: string[] } {
+/** The raw command the nth `pane run` typed into the pane. */
+function typed(call: number): { paneId: unknown; command: string } {
   const [, paneId, command] = runInPaneMock.mock.calls[call]!;
-  return { paneId, lines: sourcedLines(command) };
+  return { paneId, command: command as string };
+}
+
+/**
+ * The wrapper a prepare staged, read back from the redirected staging root.
+ * The install probes the shadowed name rather than the file, so only the
+ * staged bytes say what the pane will run.
+ */
+function stagedWrapper(): { file: string; text: string } {
+  const file = join(tmpRoot, "pi-cowboy", SUBAGENT_ID, "bin", "claude");
+  return { file, text: readFileSync(file, "utf-8") };
 }
 
 /** The subagent these tests stage; the shape a spawn id has. */
@@ -541,25 +550,35 @@ describe("prepare", () => {
       config: undefined,
     });
 
-    const body = sourced(0).lines[0];
-    expect(body).toContain(
-      `( . '${envFile}' && { command claude --session-id '${stagedSessionId()}' "$@" -- "$(cat '${taskFile}')"; } )`,
+    const wrapper = stagedWrapper().text;
+    expect(wrapper).toContain(
+      `( . '${envFile}' && { exec "$COWBOY_REAL" --session-id '${stagedSessionId()}' "$@" -- "$(cat '${taskFile}')"; } )`,
     );
     // The value stays in the env file: the launcher names only its path.
-    expect(body).not.toContain("fast");
+    expect(wrapper).not.toContain("fast");
   });
 
   it("stages the config directory and plants the launcher that points claude at it", async () => {
     await prepareClaude();
 
     const configDir = claudeConfigDir(SUBAGENT_ID);
-    expect(sourced(0).paneId).toBe("w1:p9");
-    expect(sourced(0).lines[0]).toBe(
-      `claude() { : "CLAUDE_LAUNCHER_3f7a1d"; if [ -n "\${ANTHROPIC_API_KEY:-}" ]; then export COWBOY_API_KEY="$ANTHROPIC_API_KEY"; unset ANTHROPIC_API_KEY; else grep -v '"apiKeyHelper"' '${configDir}/settings.json' > '${configDir}/settings.json.tmp' && mv '${configDir}/settings.json.tmp' '${configDir}/settings.json'; fi; export CLAUDE_SECURESTORAGE_CONFIG_DIR='${PARENT_CREDENTIAL_STORE}'; export CLAUDE_CONFIG_DIR='${configDir}'; export CLAUDE_CODE_DISABLE_CLAUDE_MDS=1; command claude --session-id '${stagedSessionId()}' "$@" -- "$(cat '${taskFile}')"; }`,
+    const binDir = join(tmpRoot, "pi-cowboy", SUBAGENT_ID, "bin");
+    expect(typed(0)).toEqual({
+      paneId: "w1:p9",
+      command: `export PATH='${binDir}':"$PATH"; claude --cowboy-probe`,
+    });
+    const wrapper = stagedWrapper().text;
+    expect(wrapper).toContain("# CLAUDE_LAUNCHER_3f7a1d");
+    expect(wrapper).toContain(
+      `export CLAUDE_SECURESTORAGE_CONFIG_DIR='${PARENT_CREDENTIAL_STORE}'`,
     );
-    expect(sourced(0).lines[1]).toBe(
-      'typeset -f claude 2>/dev/null | grep -q "CLAUDE_LAUNCHER_3f7a1d" && echo CLAUDE_""VERIFIED',
+    expect(wrapper).toContain(`export CLAUDE_CONFIG_DIR='${configDir}'`);
+    expect(wrapper).toContain("export CLAUDE_CODE_DISABLE_CLAUDE_MDS=1");
+    expect(wrapper).toContain(
+      `exec "$COWBOY_REAL" --session-id '${stagedSessionId()}' "$@" -- "$(cat '${taskFile}')"`,
     );
+    expect(wrapper).not.toContain("claude()");
+    expect(wrapper).not.toContain("typeset");
     expect(waitForPaneOutputMock).toHaveBeenCalledWith(
       PI,
       "w1:p9",
@@ -590,20 +609,21 @@ describe("prepare", () => {
     // `--tools` / `--disallowedTools` take `<tools...>`: without the `--`, the
     // task appended after them would parse as another tool name and the TUI
     // would start with no initial prompt.
-    const definition = sourced(0).lines[0]!;
-    expect(definition).toContain(`-- "$(cat '${taskFile}')"`);
+    expect(stagedWrapper().text).toContain(`-- "$(cat '${taskFile}')"`);
   });
 
   it("proves the pane sees the staged files and resolves the binary", async () => {
     await prepareClaude();
 
     const configDir = claudeConfigDir(SUBAGENT_ID);
-    expect(sourced(1)).toEqual({
+    // The proof runs by the wrapper's path, never typed as shell syntax.
+    expect(typed(1)).toEqual({
       paneId: "w1:p9",
-      lines: [
-        `test -r '${configDir}/settings.json' && test -r '${taskFile}' && (unset -f claude; command -v claude >/dev/null) && echo CLAUDE_""STAGED`,
-      ],
+      command: `'${stagedWrapper().file}' --cowboy-proof`,
     });
+    expect(stagedWrapper().text).toContain(
+      `test -r '${configDir}/settings.json' && test -r '${taskFile}' && command -v claude >/dev/null && echo CLAUDE_STAGED`,
+    );
     expect(waitForPaneOutputMock).toHaveBeenCalledWith(
       PI,
       "w1:p9",
