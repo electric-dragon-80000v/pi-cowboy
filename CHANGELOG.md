@@ -1,3 +1,16 @@
+# [0.44.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.43.1...v0.44.0) (2026-11-29)
+
+
+### Bug Fixes
+
+* **herdr:** place a spawn in the root pane of a workspace no agent occupies ([775ead4](https://github.com/electric-dragon-80000v/pi-cowboy/commit/775ead46b8421b79df6362889d23d706a90be1ba))
+* **menu:** status menu inconsistencies and staleness ([35c6c32](https://github.com/electric-dragon-80000v/pi-cowboy/commit/35c6c32db817bc8d221eaed319af49071fb51bc0))
+
+
+### Features
+
+* add option to include thinking and tool calls in the handover and export artifacts ([fa32c1c](https://github.com/electric-dragon-80000v/pi-cowboy/commit/fa32c1cc40c384a97d6d44fa375753af6f5b7954))
+
 ## [0.43.1](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.43.0...v0.43.1) (2026-11-28)
 
 
