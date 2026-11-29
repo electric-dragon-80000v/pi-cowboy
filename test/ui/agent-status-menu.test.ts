@@ -204,6 +204,8 @@ const cleanedUp: string[] = [];
 const cleanupOpts: Array<{ id: string; force: boolean }> = [];
 const focused: string[] = [];
 const handedOver: Array<{ id: string; harness: string }> = [];
+/** The extras each handover was asked for, in call order. */
+const handoverExtras: Array<readonly string[] | undefined> = [];
 /** Next abort verdict, per id (stopped unless set). */
 let abortImpl: (id: string) => Promise<boolean> = () => Promise.resolve(true);
 /** Next handover outcome (a completed handover unless set). */
@@ -230,8 +232,12 @@ function installManager(agents: AgentSpawn[]): void {
       cleanupOpts.push({ id, force });
       return cleanupImpl(id, force);
     },
-    handover: (id: string, request: { harness: string }) => {
+    handover: (
+      id: string,
+      request: { harness: string; extras?: readonly string[] },
+    ) => {
       handedOver.push({ id, harness: request.harness });
+      handoverExtras.push(request.extras);
       return handoverImpl(id, request.harness);
     },
   };
@@ -260,6 +266,7 @@ beforeEach(() => {
   cleanupOpts.length = 0;
   focused.length = 0;
   handedOver.length = 0;
+  handoverExtras.length = 0;
   abortImpl = () => Promise.resolve(true);
   merge.readiness = () => Promise.resolve("pending");
   merge.merged.length = 0;
@@ -905,6 +912,8 @@ describe("Agent status — handover", () => {
     ]);
     expect(session.walkRows().map((row) => row.label)).toEqual([
       "Hand over to Claude",
+      "[ ] Include thinking",
+      "[ ] Include tool calls",
     ]);
 
     session.open("Hand over to Claude");
@@ -913,6 +922,35 @@ describe("Agent status — handover", () => {
     expect(handedOver).toEqual([
       { id: "abcd1234-spawned-id", harness: "claude" },
     ]);
+  });
+
+  it.each([
+    { key: "Enter", data: KEY.enter },
+    { key: "Space", data: KEY.space },
+  ])("carries the extras a $key chose into the handover", async ({ data }) => {
+    setHarnessAvailability(probed(["pi", "claude"]));
+    installManager([completedSpawn("beef5678-completed")]);
+    const session = openAgentStatus();
+
+    session.open(/✓ beef5678-completed/);
+    await session.settle();
+    session.open("Handover");
+    session.focus("[ ] Include thinking");
+    session.press(data);
+    await session.settle();
+
+    // A toggle chooses the transcript; it hands nothing over.
+    expect(session.activeRow()?.label).toBe("[x] Include thinking");
+    expect(handedOver).toEqual([]);
+
+    session.focus("Hand over to Claude");
+    session.press(KEY.enter);
+    await session.settle();
+
+    expect(handedOver).toEqual([
+      { id: "beef5678-completed", harness: "claude" },
+    ]);
+    expect(handoverExtras).toEqual([["thinking"]]);
   });
 
   it("reports a stop that failed and opens nothing", async () => {
@@ -963,6 +1001,8 @@ describe("Agent status — handover", () => {
 
     expect(session.walkRows().map((row) => row.label)).toEqual([
       "Hand over to Claude",
+      "[ ] Include thinking",
+      "[ ] Include tool calls",
     ]);
   });
 

@@ -82,6 +82,7 @@ describe("executeHandoverAgentTool", () => {
     expect(handoverMock).toHaveBeenCalledWith(ID, {
       harness: "claude",
       modelChoice: undefined,
+      extras: [],
     });
     expect(text(result)).toContain(`Agent ${ID} handed over from "pi" to`);
     expect(text(result)).toContain('"claude"');
@@ -116,6 +117,47 @@ describe("executeHandoverAgentTool", () => {
         name: "claude/sonnet-4.6",
         thinking: "high",
       },
+      extras: [],
+    });
+  });
+
+  it("carries the record kinds the caller asked for", async () => {
+    handoverMock.mockResolvedValue({
+      kind: "handed-over",
+      from: "pi",
+      to: "claude",
+    });
+
+    await invoke({
+      agent_id: ID,
+      harness_type: "claude",
+      include: ["thinking"],
+    });
+
+    expect(handoverMock).toHaveBeenCalledWith(ID, {
+      harness: "claude",
+      modelChoice: undefined,
+      extras: ["thinking"],
+    });
+  });
+
+  it("reads an include outside the vocabulary as no request at all", async () => {
+    handoverMock.mockResolvedValue({
+      kind: "handed-over",
+      from: "pi",
+      to: "claude",
+    });
+
+    await invoke({
+      agent_id: ID,
+      harness_type: "claude",
+      include: ["compaction"],
+    } as unknown as HandoverAgentParams);
+
+    expect(handoverMock).toHaveBeenCalledWith(ID, {
+      harness: "claude",
+      modelChoice: undefined,
+      extras: [],
     });
   });
 
@@ -130,6 +172,7 @@ describe("executeHandoverAgentTool", () => {
     expect(handoverMock).toHaveBeenCalledWith(ID, {
       harness: "pi",
       modelChoice: undefined,
+      extras: [],
     });
     expect(text(result)).toContain(`Agent ${ID} not found`);
   });

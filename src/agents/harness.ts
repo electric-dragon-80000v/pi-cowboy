@@ -673,6 +673,24 @@ export type HandoverRecord =
     }
   | { readonly kind: "unparseable"; readonly content: string };
 
+/** Every kind a reader tags a native record with. */
+export type HandoverRecordKind = HandoverRecord["kind"];
+
+/**
+ * The record kinds a transcript leaves out unless a caller asks for them.
+ *
+ * This list is the one place they are named: the tool's schema and its parse,
+ * the menu's toggle rows, and the shared export's decision all read it, so a
+ * kind no list names has no way into a transcript.
+ */
+export const TRANSCRIPT_EXTRA_KINDS = [
+  "thinking",
+  "tool-call",
+] as const satisfies readonly HandoverRecordKind[];
+
+/** One record kind a caller may ask a transcript to include. */
+export type TranscriptExtraKind = (typeof TRANSCRIPT_EXTRA_KINDS)[number];
+
 /**
  * A parsed native record with no canonical kind, named by the native type that
  * distinguishes it. A type a store left empty, or that is not a string, is

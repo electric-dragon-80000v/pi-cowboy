@@ -4,6 +4,7 @@
  */
 import type {
   Component,
+  SelectItem,
   SettingItem,
   SettingsListTheme,
 } from "@earendil-works/pi-tui";
@@ -14,8 +15,13 @@ import {
   type SelectOption,
 } from "../searchable-select.js";
 import { parseModelKey } from "../../utils.js";
-import { isPiFamilyHarness, type AnyHarnessId } from "../../agents/harness.js";
-import type { NavigableList } from "./list-fields.js";
+import {
+  isPiFamilyHarness,
+  TRANSCRIPT_EXTRA_KINDS,
+  type AnyHarnessId,
+  type TranscriptExtraKind,
+} from "../../agents/harness.js";
+import { asListFields, type NavigableList } from "./list-fields.js";
 import { SwappableView } from "./swappable-view.js";
 
 export { actionReport } from "../action-report.js";
@@ -118,6 +124,90 @@ export function installSeparatorSkip<T extends NavigableItem>(
     configurable: true,
   });
   rawIndexes.set(list, seedIndex(list.items, initialIndex));
+}
+
+/**
+ * How each record kind reads as a row. Keyed by the kind union, so a kind added
+ * to the vocabulary fails to compile until it has a row.
+ */
+const TRANSCRIPT_EXTRA_LABELS: Readonly<
+  Record<
+    TranscriptExtraKind,
+    { readonly label: string; readonly description: string }
+  >
+> = {
+  thinking: {
+    label: "Include thinking",
+    description: "Add the model's reasoning to the transcript",
+  },
+  "tool-call": {
+    label: "Include tool calls",
+    description: "Add each tool call and its result to the transcript",
+  },
+};
+
+/** A toggle row's value: the kind it flips, behind one fixed prefix. */
+const TOGGLE_VALUE_PREFIX = "include:";
+
+/** The checkbox a row shows for a kind in `selected`. */
+function transcriptToggleLabel(
+  kind: TranscriptExtraKind,
+  selected: readonly TranscriptExtraKind[],
+): string {
+  return `${selected.includes(kind) ? "[x]" : "[ ]"} ${TRANSCRIPT_EXTRA_LABELS[kind].label}`;
+}
+
+/**
+ * The rows that choose what the transcript carries, in the one order they read
+ * in. Each is an ordinary SelectList row: the list has no checkbox of its own,
+ * so the box lives in the label and the selection stays the caller's.
+ */
+export function transcriptToggleRows(
+  selected: readonly TranscriptExtraKind[],
+): SelectItem[] {
+  return TRANSCRIPT_EXTRA_KINDS.map((kind) => ({
+    value: `${TOGGLE_VALUE_PREFIX}${kind}`,
+    label: transcriptToggleLabel(kind, selected),
+    description: TRANSCRIPT_EXTRA_LABELS[kind].description,
+  }));
+}
+
+/** The kind a row flips, or undefined for a row that does something else. */
+export function transcriptToggleKindOf(item: {
+  readonly value: string;
+}): TranscriptExtraKind | undefined {
+  if (!item.value.startsWith(TOGGLE_VALUE_PREFIX)) return undefined;
+  const name = item.value.slice(TOGGLE_VALUE_PREFIX.length);
+  return TRANSCRIPT_EXTRA_KINDS.find((kind) => kind === name);
+}
+
+/** `selected` with one kind flipped, in the vocabulary's own order. */
+export function flipTranscriptExtra(
+  selected: readonly TranscriptExtraKind[],
+  kind: TranscriptExtraKind,
+): readonly TranscriptExtraKind[] {
+  const flipped = new Set(selected);
+  if (!flipped.delete(kind)) flipped.add(kind);
+  return TRANSCRIPT_EXTRA_KINDS.filter((candidate) => flipped.has(candidate));
+}
+
+/**
+ * Repaint the toggle rows already in `list` for `selected`. The rows never move
+ * or change count, so the cursor stays on the row just flipped; the keypress's
+ * own frame carries the repaint.
+ */
+export function repaintTranscriptToggles(
+  list: Component,
+  selected: readonly TranscriptExtraKind[],
+): void {
+  const fields = asListFields<SelectItem>(list);
+  for (const item of fields.items) {
+    const kind = transcriptToggleKindOf(item);
+    if (kind === undefined) continue;
+    item.label = transcriptToggleLabel(kind, selected);
+  }
+  // The list renders the filtered rows, so both must be the same array.
+  fields.filteredItems = fields.items;
 }
 /**
  * SelectOptions from "provider/model-id" strings, (none) row first.
@@ -285,6 +375,31 @@ export function withVimKeys<T extends Component>(list: T): T {
   inner.handleInput = (data: string) => {
     const arrow = inner.submenuComponent ? undefined : VIM_ARROWS.get(data);
     handle(arrow ?? data);
+  };
+  return list;
+}
+
+/**
+ * Space as a second key for rows that flip a choice. pi-tui's lists bind only
+ * arrows, confirm and cancel, so a SelectList has no Space of its own and a
+ * toggle row could otherwise be flipped only with the confirm key it shares
+ * with every committing row. `toggleFocusedRow` says whether the row under the
+ * cursor was one: a row it declines leaves the key to the list, and an open
+ * submenu keeps its own keys.
+ */
+export function withSpaceToggle<T extends Component>(
+  list: T,
+  toggleFocusedRow: () => boolean,
+): T {
+  const inner = list as T & {
+    submenuComponent?: Component | null;
+    handleInput?: (data: string) => void;
+  };
+  const handle = inner.handleInput?.bind(inner);
+  if (!handle) return list;
+  inner.handleInput = (data: string) => {
+    if (data === " " && !inner.submenuComponent && toggleFocusedRow()) return;
+    handle(data);
   };
   return list;
 }

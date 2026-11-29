@@ -27,6 +27,7 @@ import { handoverTargets } from "../../agents/handover-target.js";
 import {
   canReadHandoverRecords,
   type AnyHarnessId,
+  type TranscriptExtraKind,
 } from "../../agents/harness.js";
 import { renderHandoverOutcome } from "../../agents/tool-handover.js";
 import {
@@ -37,7 +38,22 @@ import {
 import type { Theme } from "../types.js";
 
 import { createKeyConfirm } from "./submenus/confirm.js";
-import { actionReport, buildSelectListTheme, withVimKeys } from "./helpers.js";
+import {
+  actionReport,
+  buildSelectListTheme,
+  flipTranscriptExtra,
+  installSeparatorSkip,
+  repaintTranscriptToggles,
+  SEPARATOR_ID,
+  transcriptToggleKindOf,
+  transcriptToggleRows,
+  withSpaceToggle,
+  withVimKeys,
+} from "./helpers.js";
+import { asListFields } from "./list-fields.js";
+
+/** A target row's value: the harness it launches, behind one fixed prefix. */
+const HARNESS_VALUE_PREFIX = "harness:";
 
 /** What the sub-flow needs from the menu hosting it. */
 export interface StatusHandoverDeps {
@@ -66,7 +82,11 @@ export function createStatusHandover(
   };
 
   /** Hand the run to another harness, off-menu, and report the tool's sentence. */
-  const runHandover = (spawn: AgentSpawn, harness: AnyHarnessId): void => {
+  const runHandover = (
+    spawn: AgentSpawn,
+    harness: AnyHarnessId,
+    extras: readonly TranscriptExtraKind[],
+  ): void => {
     const manager = getManagerOrNull();
     leave();
     if (!manager) {
@@ -78,7 +98,7 @@ export function createStatusHandover(
     }
     action.pending(`Handing agent ${spawn.id} over to ${harness}`);
     void (async () => {
-      const outcome = await manager.handover(spawn.id, { harness });
+      const outcome = await manager.handover(spawn.id, { harness, extras });
       action.outcome(
         handoverSeverity(outcome),
         renderHandoverOutcome(spawn.id, outcome),
@@ -86,30 +106,59 @@ export function createStatusHandover(
     })();
   };
 
-  /** The submenu: one row per target harness. */
-  const openSubmenu = (spawn: AgentSpawn, from: AnyHarnessId): void => {
+  /**
+   * The submenu: one row per target harness, then what the quoted session may
+   * carry. A toggle flips in place; only a target row hands the run over.
+   */
+  const openSubmenu = (
+    spawn: AgentSpawn,
+    from: AnyHarnessId,
+    opening: readonly TranscriptExtraKind[] = [],
+  ): void => {
     const registry = getHarnessRegistry();
-    const items: SelectItem[] = handoverTargets(
+    const targets: SelectItem[] = handoverTargets(
       registry,
       getHarnessAvailability(),
       from,
     ).map((harness) => ({
-      value: `harness:${harness}`,
+      value: `${HARNESS_VALUE_PREFIX}${harness}`,
       label: `Hand over to ${registry.displayName(harness)}`,
       description: `Launch the next run of this agent under ${registry.displayName(harness)}`,
     }));
     // With no other launchable harness there is nothing to pick, so the row
     // reports that instead of opening an empty list.
-    if (items.length === 0) {
+    if (targets.length === 0) {
       refuse(spawn, "was not handed over: no other harness can take it over.");
       return;
     }
 
+    let selected = opening;
+    const items: SelectItem[] = [
+      ...targets,
+      { value: SEPARATOR_ID, label: " " },
+      ...transcriptToggleRows(selected),
+    ];
     const list = withVimKeys(
       new SelectList(items, 10, buildSelectListTheme(theme)),
     );
+    installSeparatorSkip(asListFields<SelectItem>(list));
+    /** Flip the row's box; false for a row that does something else. */
+    const toggle = (item: SelectItem | null): boolean => {
+      const kind = item === null ? undefined : transcriptToggleKindOf(item);
+      if (kind === undefined) return false;
+      selected = flipTranscriptExtra(selected, kind);
+      repaintTranscriptToggles(list, selected);
+      return true;
+    };
+    withSpaceToggle(list, () => toggle(list.getSelectedItem()));
     list.onSelect = (item) => {
-      runHandover(spawn, item.value.slice("harness:".length));
+      if (toggle(item)) return;
+      if (!item.value.startsWith(HARNESS_VALUE_PREFIX)) return;
+      runHandover(
+        spawn,
+        item.value.slice(HARNESS_VALUE_PREFIX.length),
+        selected,
+      );
     };
     list.onCancel = () => leave();
     show(list);

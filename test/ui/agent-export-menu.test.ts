@@ -65,6 +65,8 @@ function liveSpawn(): AgentSpawn {
 /** A directory each case owns, so nothing writes into the real /tmp name. */
 let exportDir: string;
 const exported: string[] = [];
+/** The extras each export was read with, in call order. */
+const exportExtras: Array<readonly string[] | undefined> = [];
 let exportImpl: (id: string) => Promise<HandoverExportOutcome> = (id) =>
   Promise.resolve(preparedExport(id));
 
@@ -92,8 +94,9 @@ function defaultPath(): string {
 function installManager(agents: AgentSpawn[]): void {
   shellState.manager = {
     listAgents: () => agents,
-    exportHandover: (id: string) => {
+    exportHandover: (id: string, extras?: readonly string[]) => {
       exported.push(id);
+      exportExtras.push(extras);
       return exportImpl(id);
     },
   };
@@ -114,6 +117,7 @@ async function openExport(): Promise<MenuSession> {
 beforeEach(() => {
   resetShell();
   exported.length = 0;
+  exportExtras.length = 0;
   exportDir = fs.mkdtempSync(path.join(os.tmpdir(), "cowboy-export-menu-"));
   exportImpl = (id) => Promise.resolve(preparedExport(id));
   clipboard.copy.mockReset();
@@ -126,12 +130,14 @@ afterEach(() => {
 });
 
 describe("Agent export — the choice list", () => {
-  it("offers the clipboard and a file, reading nothing yet", async () => {
+  it("offers the clipboard, a file, and the transcript extras unchecked", async () => {
     const session = await openExport();
 
     expect(session.walkRows().map((row) => row.label)).toEqual([
       "Export to clipboard",
       "Export to file",
+      "[ ] Include thinking",
+      "[ ] Include tool calls",
     ]);
     expect(exported).toEqual([]);
   });
@@ -145,6 +151,15 @@ describe("Agent export — the choice list", () => {
     expect(session.closedScreens).toEqual([]);
     expect(exported).toEqual([]);
     expect(session.notifications).toEqual([]);
+  });
+
+  it("opens every export on the default transcript", async () => {
+    const session = await openExport();
+
+    session.open("Export to clipboard");
+    await session.settle();
+
+    expect(exportExtras).toEqual([[]]);
   });
 
   it("stays on the choices when the read faults, so the other option remains", async () => {
@@ -171,6 +186,121 @@ describe("Agent export — the choice list", () => {
     const labels = session.rows().map((row) => row.label);
     expect(labels).toContain("Export to clipboard");
     expect(labels).toContain("Export to file");
+  });
+});
+
+describe("Agent export — the transcript extras", () => {
+  it.each([
+    { key: "Enter", data: KEY.enter },
+    { key: "Space", data: KEY.space },
+  ])("flips a box on $key without reading or exporting", async ({ data }) => {
+    const session = await openExport();
+
+    session.focus("[ ] Include thinking");
+    session.press(data);
+    await session.settle();
+
+    expect(exported).toEqual([]);
+    expect(session.closedScreens).toEqual([]);
+    // The cursor stays on the row it flipped, and the box shows the state.
+    expect(session.activeRow()?.label).toBe("[x] Include thinking");
+    expect(session.walkRows().map((row) => row.label)).toContain(
+      "[ ] Include tool calls",
+    );
+  });
+
+  it("flips a box back off", async () => {
+    const session = await openExport();
+
+    session.open("[ ] Include thinking");
+    session.open("[x] Include thinking");
+    await session.settle();
+
+    expect(session.activeRow()?.label).toBe("[ ] Include thinking");
+  });
+
+  it("sends the selection, in the vocabulary's order, with the export", async () => {
+    const session = await openExport();
+
+    session.open("[ ] Include tool calls");
+    session.open("[ ] Include thinking");
+    session.open("Export to clipboard");
+    await session.settle();
+
+    expect(exportExtras).toEqual([["thinking", "tool-call"]]);
+  });
+
+  it("keeps the cursor off the separator above the toggles", async () => {
+    const session = await openExport();
+    session.focus("Export to file");
+
+    const labels: string[] = [];
+    for (let step = 0; step < 4; step += 1) {
+      labels.push(session.activeRow()?.label ?? "");
+      session.press(KEY.down);
+    }
+
+    expect(labels).not.toContain("");
+  });
+
+  it("keeps the boxes through the path field's Esc", async () => {
+    const session = await openExport();
+
+    session.open("[ ] Include thinking");
+    session.open("Export to file");
+    await session.settle();
+    expect(session.text()).toContain(defaultPath());
+
+    session.press(KEY.escape);
+    await session.settle();
+
+    expect(session.walkRows().map((row) => row.label)).toContain(
+      "[x] Include thinking",
+    );
+    session.open("Export to clipboard");
+    await session.settle();
+    expect(exportExtras.at(-1)).toEqual(["thinking"]);
+  });
+
+  it("keeps the boxes through an overwrite the user declined", async () => {
+    const session = await openExport();
+    fs.writeFileSync(defaultPath(), "OLD");
+
+    session.open("[ ] Include thinking");
+    session.open("Export to file");
+    await session.settle();
+    session.press(KEY.enter);
+    await session.settle();
+    expect(session.text()).toContain(`Overwrite ${defaultPath()}?`);
+
+    session.press(KEY.escape);
+    await session.settle();
+    session.press(KEY.escape);
+    await session.settle();
+
+    expect(session.walkRows().map((row) => row.label)).toContain(
+      "[x] Include thinking",
+    );
+  });
+
+  it("keeps the boxes after a write failure", async () => {
+    const session = await openExport();
+    const missing = path.join(exportDir, "nowhere", "chosen.md");
+
+    session.open("[ ] Include thinking");
+    session.open("Export to file");
+    await session.settle();
+    session.fillField(missing, 200);
+    session.press(KEY.enter);
+    await session.settle();
+    expect(session.notifications.at(-1)?.kind).toBe("error");
+
+    session.press(KEY.escape);
+    await session.settle();
+
+    expect(session.walkRows().map((row) => row.label)).toContain(
+      "[x] Include thinking",
+    );
   });
 });
 

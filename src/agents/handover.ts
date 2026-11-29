@@ -20,25 +20,44 @@ import type { ToolSeverity } from "./tool-result.js";
 import {
   canReadHandoverRecords,
   SessionExportError,
+  TRANSCRIPT_EXTRA_KINDS,
   type AnyHarnessId,
   type HandoverRecordSource,
   type HarnessExport,
   type HarnessExportLoss,
   type HarnessExportRequest,
   type SessionExportFault,
+  type TranscriptExtraKind,
 } from "./harness.js";
 
 const HandoverSessionChainSchema = z
   .array(z.object({ harness: z.string(), sessionId: z.string() }))
   .nonempty();
 
-/** The maximum share of complete native records a completed export may omit. */
+/** What one export is allowed to do: how much it may lose, and what it carries. */
 export interface SessionExportPolicy {
+  /** The maximum share of complete native records a completed export may omit. */
   readonly maxExcludedRatio: number;
+  /** The record kinds beyond the turns to carry; empty is the default transcript. */
+  readonly extras: readonly TranscriptExtraKind[];
 }
 
 /** By default, up to half a session's complete native records may be lost before handover is refused. */
 export const DEFAULT_MAX_EXCLUDED_RATIO = 0.5;
+
+/**
+ * The kinds a request asked for, read from a value nothing validated. A value
+ * outside the vocabulary is dropped rather than refused: this is not the
+ * request's schema, and an older or hand-written caller must still export the
+ * turns it did not ask to change.
+ */
+export function readTranscriptExtras(
+  value: unknown,
+): readonly TranscriptExtraKind[] {
+  if (!Array.isArray(value)) return [];
+  const asked = new Set<unknown>(value);
+  return TRANSCRIPT_EXTRA_KINDS.filter((kind) => asked.has(kind));
+}
 
 /**
  * Why a settled run has no session to carry forward: the answers a source read
@@ -149,20 +168,29 @@ function lossDetail(
  * Complete one harness's classified native records into the handover artifact.
  * The include/exclude decision lives here, not in a reader: `user` and
  * `assistant` become turns, `compaction` becomes the summary the transcript
- * starts from, and `thinking`, `tool-call` and `other` are left out.
+ * starts from, `thinking` and `tool-call` are rendered when `extras` asks for
+ * them, and everything else is left out.
  *
  * Every record after the last compaction is a complete native session entry, so
  * one this export deliberately leaves out still counts in the denominator and
- * an unparseable entry also counts as loss. Records before the last compaction
- * are discarded with the history that compaction replaced, and count toward
- * neither.
+ * an unparseable entry also counts as loss. Asking for more records moves no
+ * count: the same session is refused at the same point whether or not its
+ * reasoning or tool payloads were requested. Records before the last
+ * compaction are discarded with the history that compaction replaced, and
+ * count toward neither.
  */
 export function completeHandoverExport(
   source: HandoverRecordSource,
+  extras: readonly TranscriptExtraKind[] = [],
 ): HarnessExport {
   let session = "";
   let total = 0;
   let excluded = 0;
+
+  /** Append one headed block, separating it from whatever came before. */
+  const append = (heading: string, body: string): void => {
+    session += `${session === "" ? "" : "\n\n"}## ${heading}\n\n${body}`;
+  };
 
   for (const record of source.records) {
     if (record.kind === "compaction") {
@@ -185,11 +213,19 @@ export function completeHandoverExport(
       case "user":
       case "assistant": {
         const role = record.kind === "user" ? "User" : "Assistant";
-        session += `${session === "" ? "" : "\n\n"}## ${role}\n\n${escapeContentHeadings(record.content)}`;
+        append(role, escapeContentHeadings(record.content));
         break;
       }
       case "thinking":
+        if (extras.includes("thinking")) {
+          append("Thinking", escapeContentHeadings(record.content));
+        }
+        break;
       case "tool-call":
+        if (extras.includes("tool-call")) {
+          append("Tool call", fencedJson(record.content));
+        }
+        break;
       case "other":
         break;
       case "unparseable":
@@ -204,6 +240,20 @@ export function completeHandoverExport(
     session: session === "" ? "" : `${session}\n`,
     ...(loss === undefined ? {} : { loss }),
   };
+}
+
+/**
+ * A tool payload is native JSON, so it is quoted rather than read as prose: a
+ * fenced block cannot forge a role heading, and the fence is longer than any
+ * backtick run inside the payload so a payload carrying one cannot end it.
+ */
+function fencedJson(content: string): string {
+  const longestRun = (content.match(/`+/g) ?? []).reduce(
+    (longest, run) => Math.max(longest, run.length),
+    0,
+  );
+  const fence = "`".repeat(Math.max(3, longestRun + 1));
+  return `${fence}json\n${content.trimEnd()}\n${fence}`;
 }
 
 /**
@@ -285,7 +335,7 @@ export async function exportRunSession(
     };
   }
 
-  const exported = completeHandoverExport(source);
+  const exported = completeHandoverExport(source, policy.extras);
   const loss = exported.loss;
   if (
     loss !== undefined &&

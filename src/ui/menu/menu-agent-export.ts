@@ -32,12 +32,25 @@ import {
   type PreparedHandoverExport,
 } from "../../agents/handover-export.js";
 import { handoverLossClause } from "../../agents/handover.js";
+import type { TranscriptExtraKind } from "../../agents/harness.js";
 import { getManagerOrNull } from "../../shell.js";
 import type { Theme } from "../types.js";
 
 import { createKeyConfirm } from "./submenus/confirm.js";
 import { createNameField } from "./submenus/name-field.js";
-import { actionReport, buildSelectListTheme, withVimKeys } from "./helpers.js";
+import {
+  actionReport,
+  buildSelectListTheme,
+  flipTranscriptExtra,
+  installSeparatorSkip,
+  repaintTranscriptToggles,
+  SEPARATOR_ID,
+  transcriptToggleKindOf,
+  transcriptToggleRows,
+  withSpaceToggle,
+  withVimKeys,
+} from "./helpers.js";
+import { asListFields } from "./list-fields.js";
 
 /** What the sub-flow needs from the menu hosting it. */
 export interface StatusExportDeps {
@@ -63,17 +76,22 @@ export function createStatusExport(
   const lossClause = (prepared: PreparedHandoverExport): string =>
     prepared.loss === undefined ? "" : handoverLossClause(prepared.loss);
 
-  /** Write the artifact to `path`, staying on the path field if the write fails. */
+  /**
+   * Write the artifact to `path`, staying on the path field if the write fails.
+   * The selection rides every retry, so a corrected path exports the transcript
+   * the user chose rather than the default one.
+   */
   const writeTo = (
     spawn: AgentSpawn,
     prepared: PreparedHandoverExport,
     path: string,
+    extras: readonly TranscriptExtraKind[],
   ): void => {
     try {
       writeHandoverFile(path, prepared.text);
     } catch (error) {
       action.failed(`Failed to export agent ${spawn.id} to ${path}`, error);
-      showPathField(spawn, prepared, path);
+      showPathField(spawn, prepared, path, extras);
       return;
     }
     action.outcome(
@@ -91,9 +109,10 @@ export function createStatusExport(
     spawn: AgentSpawn,
     prepared: PreparedHandoverExport,
     path: string,
+    extras: readonly TranscriptExtraKind[],
   ): void => {
     if (!handoverFileExists(path)) {
-      writeTo(spawn, prepared, path);
+      writeTo(spawn, prepared, path, extras);
       return;
     }
     show(
@@ -102,8 +121,8 @@ export function createStatusExport(
         message: `Overwrite ${path}?`,
         detail:
           "A file already exists there. Y replaces it with the current export; Esc keeps the existing file.",
-        onYes: () => writeTo(spawn, prepared, path),
-        onNo: () => showPathField(spawn, prepared, path),
+        onYes: () => writeTo(spawn, prepared, path, extras),
+        onNo: () => showPathField(spawn, prepared, path, extras),
       }),
     );
   };
@@ -113,6 +132,7 @@ export function createStatusExport(
     spawn: AgentSpawn,
     prepared: PreparedHandoverExport,
     path: string,
+    extras: readonly TranscriptExtraKind[],
   ): void => {
     show(
       createNameField<"empty">({
@@ -120,8 +140,8 @@ export function createStatusExport(
         notify: (message, kind) => ctx.ui.notify(message, kind),
         validate: (value) => (value === "" ? "empty" : null),
         describeProblem: () => "The export needs a file path.",
-        onDone: (value) => confirmOverwrite(spawn, prepared, value),
-        onCancel: () => showChoice(spawn),
+        onDone: (value) => confirmOverwrite(spawn, prepared, value, extras),
+        onCancel: () => showChoice(spawn, extras),
       }),
     );
   };
@@ -155,6 +175,7 @@ export function createStatusExport(
    */
   const readExport = (
     spawn: AgentSpawn,
+    extras: readonly TranscriptExtraKind[],
     then: (prepared: PreparedHandoverExport) => void,
   ): void => {
     const manager = getManagerOrNull();
@@ -167,7 +188,7 @@ export function createStatusExport(
     }
     action.pending(`Reading the handover for agent ${spawn.id}`);
     void (async () => {
-      const outcome = await manager.exportHandover(spawn.id);
+      const outcome = await manager.exportHandover(spawn.id, extras);
       if (outcome.kind === "faulted") {
         action.outcome(
           handoverExportSeverity(outcome),
@@ -179,8 +200,16 @@ export function createStatusExport(
     })();
   };
 
-  /** The two ways to keep an export. */
-  const showChoice = (spawn: AgentSpawn): void => {
+  /**
+   * The two ways to keep an export, and what the transcript may carry. A
+   * toggle row flips in place and reads nothing: the selection only matters
+   * once one of the destinations is chosen.
+   */
+  const showChoice = (
+    spawn: AgentSpawn,
+    opening: readonly TranscriptExtraKind[] = [],
+  ): void => {
+    let selected = opening;
     const items: SelectItem[] = [
       {
         value: "clipboard",
@@ -192,20 +221,36 @@ export function createStatusExport(
         label: "Export to file",
         description: "Write the handover text to a file you choose",
       },
+      { value: SEPARATOR_ID, label: " " },
+      ...transcriptToggleRows(selected),
     ];
     const list = withVimKeys(
       new SelectList(items, 10, buildSelectListTheme(theme)),
     );
+    installSeparatorSkip(asListFields<SelectItem>(list));
+    /** Flip the row's box; false for a row that does something else. */
+    const toggle = (item: SelectItem | null): boolean => {
+      const kind = item === null ? undefined : transcriptToggleKindOf(item);
+      if (kind === undefined) return false;
+      selected = flipTranscriptExtra(selected, kind);
+      repaintTranscriptToggles(list, selected);
+      return true;
+    };
+    withSpaceToggle(list, () => toggle(list.getSelectedItem()));
     list.onSelect = (item) => {
+      if (toggle(item)) return;
       if (item.value === "clipboard") {
-        readExport(spawn, (prepared) =>
+        readExport(spawn, selected, (prepared) =>
           copyToClipboardAndReport(spawn, prepared),
         );
         return;
       }
+      // Only the file row opens the path field: a row this view does not know
+      // must not fall through to writing a file.
+      if (item.value !== "file") return;
       // The default name carries the session id, so the read comes first.
-      readExport(spawn, (prepared) =>
-        showPathField(spawn, prepared, prepared.defaultPath),
+      readExport(spawn, selected, (prepared) =>
+        showPathField(spawn, prepared, prepared.defaultPath, selected),
       );
     };
     list.onCancel = () => leave();

@@ -9,10 +9,12 @@ import {
   exportRunSession,
   handoverSeverity,
   parseHandoverMarker,
+  readTranscriptExtras,
   renderHandoverMarker,
   renderHandoverTask,
   type HandoverFault,
   type HandoverOutcome,
+  type SessionExportPolicy,
 } from "../src/agents/handover.js";
 import type { HarnessRegistry } from "../src/agents/harness/harness-registry.js";
 import {
@@ -24,7 +26,7 @@ import {
   type ReadHandoverRecords,
 } from "../src/agents/harness.js";
 
-const POLICY = { maxExcludedRatio: 0.5 };
+const POLICY: SessionExportPolicy = { maxExcludedRatio: 0.5, extras: [] };
 
 function source(
   records: HandoverRecordSource["records"],
@@ -207,6 +209,51 @@ describe("completeHandoverExport", () => {
     ).toBe("## Assistant\n\n\\# heading\n```md\n# literal\n```\n");
   });
 
+  it("renders thinking when it is asked for and moves no loss count", () => {
+    const exported = completeHandoverExport(
+      source([
+        { kind: "user", content: "question" },
+        { kind: "thinking", content: "weighing options" },
+        { kind: "unparseable", content: "{broken" },
+        { kind: "assistant", content: "answer" },
+      ]),
+      ["thinking"],
+    );
+
+    expect(exported.session).toBe(
+      "## User\n\nquestion\n\n## Thinking\n\nweighing options\n\n## Assistant\n\nanswer\n",
+    );
+    // The same entry is the loss whether or not the reasoning was requested.
+    expect(exported.loss).toEqual({ excluded: 1, total: 4 });
+  });
+
+  it("quotes a tool call as JSON in a fence its own backticks cannot close", () => {
+    const payload = '{"name":"read","arguments":{"text":"```"}}';
+    const exported = completeHandoverExport(
+      source([{ kind: "tool-call", content: payload }]),
+      ["tool-call"],
+    );
+
+    expect(exported.session).toBe(
+      `## Tool call\n\n\`\`\`\`json\n${payload}\n\`\`\`\`\n`,
+    );
+  });
+
+  it("leaves each requested kind where it sits in the session", () => {
+    const exported = completeHandoverExport(
+      source([
+        { kind: "user", content: "question" },
+        { kind: "tool-call", content: '{"name":"read"}' },
+        { kind: "thinking", content: "later reasoning" },
+      ]),
+      ["thinking", "tool-call"],
+    );
+
+    expect(exported.session).toBe(
+      '## User\n\nquestion\n\n## Tool call\n\n```json\n{"name":"read"}\n```\n\n## Thinking\n\nlater reasoning\n',
+    );
+  });
+
   it("does not expose excluded or unparseable content in the session", () => {
     const exported = completeHandoverExport(
       source([
@@ -315,6 +362,20 @@ describe("completeHandoverExport", () => {
   });
 });
 
+describe("readTranscriptExtras", () => {
+  it("keeps the vocabulary's kinds, deduplicated and in its order", () => {
+    expect(
+      readTranscriptExtras(["tool-call", "other", "thinking", "thinking"]),
+    ).toEqual(["thinking", "tool-call"]);
+  });
+
+  it("reads an absent, null, or non-list request as none", () => {
+    expect(readTranscriptExtras(undefined)).toEqual([]);
+    expect(readTranscriptExtras(null)).toEqual([]);
+    expect(readTranscriptExtras("thinking")).toEqual([]);
+  });
+});
+
 describe("readHandoverRecord", () => {
   it("keeps a record the vocabulary knows as it is", () => {
     const record: HandoverRecord = {
@@ -420,6 +481,27 @@ describe("exportRunSession", () => {
       kind: "exported",
       sessionId: "ses_1",
       session: "## User\n\nhi\n",
+    });
+  });
+
+  it("carries the requested kinds through the harness's read", async () => {
+    await expect(
+      exportRunSession(
+        registryWith({
+          id: "claude",
+          readHandoverRecords: async () =>
+            source([
+              { kind: "user", content: "hi" },
+              { kind: "thinking", content: "kept on request" },
+            ]),
+        }),
+        "claude",
+        request,
+        { ...POLICY, extras: ["thinking"] },
+      ),
+    ).resolves.toMatchObject({
+      kind: "exported",
+      session: "## User\n\nhi\n\n## Thinking\n\nkept on request\n",
     });
   });
 

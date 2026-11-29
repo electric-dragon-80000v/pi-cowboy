@@ -146,7 +146,7 @@ If a cleanup keeps a worktree (for example, because of uncommitted changes), the
 
 ### Handing over
 
-`Handover` opens a submenu of target harnesses. You will see a list of every harness that you can hand-over an agent's session to.
+`Handover` opens a submenu of target harnesses. You will see a list of every harness that you can hand-over an agent's session to, and below them two transcript toggles, `Include thinking` and `Include tool calls`, unchecked by default: the quoted session carries only the user and assistant turns unless you ask for more. Enter or Space flips a toggle and hands nothing over; the selection applies to the target you pick afterwards.
 
 A handover reads a finished session, so an agent that is still running has to end first. Picking `Handover` for one asks before anything happens; confirming stops the run (as `Stop` does) and then opens the target list, and declining leaves the agent running. An agent that is still queued, or ended before it launched, has no session and is reported as such. When no other harness is available, the menu reports that instead of opening an empty list.
 
@@ -156,6 +156,8 @@ A handover reads a finished session, so an agent that is still running has to en
 
 - `Export to clipboard` copies the handover text.
 - `Export to file` opens an editable path, prefilled with the default below.
+
+Below the two destinations are the same transcript toggles a handover offers, `Include thinking` and `Include tool calls`, unchecked by default. Enter or Space flips one and reads nothing; the selection is kept when you step back from the path field or an overwrite prompt, and applies to whichever destination you pick.
 
 An agent whose harness cannot export its own session has no `Export` row. The exported text is the same handover text a handover would give the next harness: the run's session, quoted, with the chain that led to it.
 

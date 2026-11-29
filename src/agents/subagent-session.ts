@@ -62,6 +62,7 @@ import type {
   AnyHarnessId,
   HarnessContinuation,
   HarnessRunStaging,
+  TranscriptExtraKind,
 } from "./harness.js";
 import {
   engageExecution,
@@ -282,6 +283,8 @@ export interface SessionHandoverRequest {
   readonly harness: AnyHarnessId;
   /** The next run's model and level; absent leaves the harness to choose. */
   readonly modelChoice?: ModelChoice;
+  /** Record kinds to quote in the session; absent leaves the transcript default. */
+  readonly extras?: readonly TranscriptExtraKind[];
 }
 
 /** The one shape a handover or an export that did not happen takes. */
@@ -796,9 +799,13 @@ export class SubagentSession {
 
   /**
    * Read one run's session through the harness that ran it, applying the
-   * configured loss policy. Nothing is stopped or written.
+   * configured loss policy and carrying the kinds the caller asked for.
+   * Nothing is stopped or written.
    */
-  private async readRunSession(source: StartedRunSource): Promise<RunSession> {
+  private async readRunSession(
+    source: StartedRunSource,
+    extras: readonly TranscriptExtraKind[] = [],
+  ): Promise<RunSession> {
     return await exportRunSession(
       getHarnessRegistry(),
       source.from,
@@ -810,7 +817,10 @@ export class SubagentSession {
         startedAt: source.startedAt,
         staged: this.stagedPaths(),
       },
-      { maxExcludedRatio: getStore().agent.handoverMaxExcludedRatio },
+      {
+        maxExcludedRatio: getStore().agent.handoverMaxExcludedRatio,
+        extras,
+      },
     );
   }
 
@@ -851,7 +861,7 @@ export class SubagentSession {
 
     // Export before stopping: a harness that cannot export its session must
     // change nothing at all, so the capability is the first question asked.
-    const exported = await this.readRunSession(source);
+    const exported = await this.readRunSession(source, request.extras);
     if (exported.kind === "faulted") return exported;
     // A steer may have revived the run while its session was exported; that
     // session is no longer finished, so this handover no longer applies.
@@ -969,10 +979,12 @@ export class SubagentSession {
    * or launched. The run may still be working; the read snapshots what its
    * harness has written so far. Writing it to disk belongs to the caller.
    */
-  async exportHandover(): Promise<HandoverExportOutcome> {
+  async exportHandover(
+    extras: readonly TranscriptExtraKind[] = [],
+  ): Promise<HandoverExportOutcome> {
     const source = this.exportSource();
     if (source.kind === "faulted") return source;
-    const exported = await this.readRunSession(source);
+    const exported = await this.readRunSession(source, extras);
     if (exported.kind === "faulted") return exported;
     return handoverExportArtifact({
       worktree: exportWorktreeName(this.spawn.display.worktree, this.spawn.id),

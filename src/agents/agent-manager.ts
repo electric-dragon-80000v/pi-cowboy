@@ -45,6 +45,7 @@ import {
 import type { CleanupOptions, CleanupReport } from "./cleanup-policy.js";
 import type { HandoverExportOutcome } from "./handover-export.js";
 import type { HandoverOutcome } from "./handover.js";
+import type { TranscriptExtraKind } from "./harness.js";
 import {
   DISPOSE_QUEUED_MESSAGE,
   SubagentSession,
@@ -368,7 +369,10 @@ export class AgentManager {
    * Refused while a handover owns the id, because that run's session is on its
    * way out from under the read.
    */
-  async exportHandover(id: string): Promise<HandoverExportOutcome> {
+  async exportHandover(
+    id: string,
+    extras: readonly TranscriptExtraKind[] = [],
+  ): Promise<HandoverExportOutcome> {
     if (this.handovers.has(id)) {
       return {
         kind: "faulted",
@@ -383,7 +387,7 @@ export class AgentManager {
     if (!session) {
       return { kind: "faulted", fault: { kind: "agent-unknown" } };
     }
-    return session.exportHandover();
+    return session.exportHandover(extras);
   }
 
   /** One spawn by id, unfiltered, so cleanup reaches settled spawns too. */

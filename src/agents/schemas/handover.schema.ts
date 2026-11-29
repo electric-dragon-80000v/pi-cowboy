@@ -5,14 +5,20 @@
  * One call hands one agent to one harness. The target is required: a handover
  * names where the work continues, so there is no configured fallback to
  * resolve — an unregistered or unlaunchable harness refuses the call. The
- * model is optional and belongs to the target harness's vocabulary.
+ * model is optional and belongs to the target harness's vocabulary. So is what
+ * the quoted transcript carries: `include` names extra record kinds, and none
+ * of them is included unless the caller asks.
  *
  * The TS type derives from the schema via `Static<>` — there is no parallel
  * hand-written interface.
  */
 
-import { Type, type Static } from "typebox";
-import { HARNESS_IDS } from "../harness.js";
+import { Type, type Static, type TLiteral } from "typebox";
+import {
+  HARNESS_IDS,
+  TRANSCRIPT_EXTRA_KINDS,
+  type TranscriptExtraKind,
+} from "../harness.js";
 
 const AGENT_ID_DESCRIPTION =
   "REQUIRED. The id of the SETTLED agent to hand over, as printed by the cowboy_agent spawn result or a completion message. A live agent is refused, never stopped — stop it with stop_cowboy_agent and hand it over once it has settled.";
@@ -24,6 +30,20 @@ const MODEL_DESCRIPTION =
 
 const THINKING_DESCRIPTION =
   "Optional thinking level for the next run, in the target harness's vocabulary. Omit it, or pass null, to leave it unset.";
+
+const INCLUDE_DESCRIPTION = `Optional extra session record kinds to quote in the transferred transcript, any of: ${TRANSCRIPT_EXTRA_KINDS.join(", ")}. Omit it, or pass null, for none — the default. Include a kind ONLY when the user explicitly asks for that content in the handover: reasoning and tool payloads are written verbatim into the next run's task, and they make it much longer.`;
+
+/**
+ * The record kinds a handover may carry besides the turns, named by the one
+ * list. The tuple annotation is what keeps the union's parsed type the kinds
+ * themselves rather than the widened schema array.
+ */
+const TranscriptExtraKindSchema = Type.Union(
+  TRANSCRIPT_EXTRA_KINDS.map((kind) => Type.Literal(kind)) as [
+    TLiteral<TranscriptExtraKind>,
+    ...TLiteral<TranscriptExtraKind>[],
+  ],
+);
 
 /** One agent, one target harness. A batch is not offered: a handover replaces a run, not a list of them. */
 export const HandoverAgentSchema = Type.Object(
@@ -41,6 +61,11 @@ export const HandoverAgentSchema = Type.Object(
     thinking: Type.Optional(
       Type.Union([Type.String(), Type.Null()], {
         description: THINKING_DESCRIPTION,
+      }),
+    ),
+    include: Type.Optional(
+      Type.Union([Type.Array(TranscriptExtraKindSchema), Type.Null()], {
+        description: INCLUDE_DESCRIPTION,
       }),
     ),
   },
