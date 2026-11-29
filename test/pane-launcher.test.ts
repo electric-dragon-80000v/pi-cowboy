@@ -223,6 +223,7 @@ describe("installPaneLauncher proof", () => {
     const out = execFileSync(SPEC.file, ["--cowboy-proof"], {
       encoding: "utf-8",
       timeout: 5_000,
+      env: { ...process.env, PATH: "/usr/bin:/bin" },
     });
     expect(out.trim()).toBe("abc (primary)");
   });

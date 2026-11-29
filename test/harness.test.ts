@@ -590,6 +590,12 @@ describe("prepare: opencode", () => {
       `( . '${ENV_FILE}' && { exec "$COWBOY_REAL" "$@" --session '${sessionId}' < '${taskFile}'; } )`,
     );
     expect(wrapper.text).not.toContain("REVIEW_MODE");
+    const proofLine = wrapper.text
+      .split("\n")
+      .find((line) => line.includes("--cowboy-proof"));
+    expect(proofLine).toContain(
+      `( . '${ENV_FILE}' && { "$COWBOY_REAL" run --standalone`,
+    );
   });
 
   it("points the launcher at the staged copy of an explicit config file", async () => {
@@ -665,6 +671,11 @@ describe("prepare: opencode", () => {
     expect(stagedWrapper("opencode").text).toContain(
       `"$COWBOY_REAL" run --standalone --agent 'esp02hpw' --model 'pi-cowboy/opencode-definition-proof' 'definition probe' 2>&1 | grep -q 'Model unavailable' && echo OPENCODE_DEFINITION_VERIFIED`,
     );
+    const proofLine = stagedWrapper("opencode")
+      .text.split("\n")
+      .find((line) => line.includes("--cowboy-proof"));
+    expect(proofLine).toContain("export OPENCODE_CONFIG_DIR=");
+    expect(proofLine).toContain("export OPENCODE_DISABLE_PROJECT_CONFIG=1");
     expect(waitForPaneOutputMock).toHaveBeenCalledWith(
       PI,
       "w1:p9",

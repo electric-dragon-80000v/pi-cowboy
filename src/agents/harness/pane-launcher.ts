@@ -166,20 +166,13 @@ const BARE_COMMAND = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
  * The variable rides under the reserved `COWBOY_` prefix so no spawn
  * environment file can override it (see `isUniversalReservedEnvVar`).
  */
-function wrapperPreamble(spec: PaneLauncherSpec): string {
-  if (!BARE_COMMAND.test(spec.commandName)) {
-    throw new Error(
-      `cowboy launcher: refusing to stage under the command name ${JSON.stringify(spec.commandName)}`,
-    );
-  }
-  if (!BARE_COMMAND.test(spec.binary)) {
-    throw new Error(
-      `cowboy launcher: refusing to resolve the binary name ${JSON.stringify(spec.binary)}`,
-    );
-  }
+function wrapperProbeLine(spec: PaneLauncherSpec): string {
+  return `if [ "x$1" = "x${LAUNCHER_PROBE_FLAG}" ]; then echo ${singleQuoteShellWord(spec.readyMarker)}; exit 0; fi`;
+}
+
+function wrapperResolveLines(spec: PaneLauncherSpec): string[] {
   const self = singleQuoteShellWord(spec.file);
   return [
-    `if [ "x$1" = "x${LAUNCHER_PROBE_FLAG}" ]; then echo ${singleQuoteShellWord(spec.readyMarker)}; exit 0; fi`,
     'COWBOY_REAL=""',
     'COWBOY_SEARCH="$PATH:"',
     'while [ -n "$COWBOY_SEARCH" ]; do',
@@ -192,8 +185,12 @@ function wrapperPreamble(spec: PaneLauncherSpec): string {
     "    break",
     "  fi",
     "done",
-    `if [ -z "$COWBOY_REAL" ]; then echo "cowboy: no ${spec.binary} on PATH outside ${self}" >&2; exit 127; fi`,
-  ].join("\n");
+  ];
+}
+
+function wrapperRequireLine(spec: PaneLauncherSpec): string {
+  const self = singleQuoteShellWord(spec.file);
+  return `if [ -z "$COWBOY_REAL" ]; then echo "cowboy: no ${spec.binary} on PATH outside ${self}" >&2; exit 127; fi`;
 }
 
 /**
@@ -205,13 +202,33 @@ function wrapperPreamble(spec: PaneLauncherSpec): string {
  * a landed `PATH` export can answer it.
  */
 export function launcherScript(spec: PaneLauncherSpec): string {
-  const lines = ["#!/bin/sh", `# ${spec.signature}`, wrapperPreamble(spec)];
+  if (!BARE_COMMAND.test(spec.commandName)) {
+    throw new Error(
+      `cowboy launcher: refusing to stage under the command name ${JSON.stringify(spec.commandName)}`,
+    );
+  }
+  if (!BARE_COMMAND.test(spec.binary)) {
+    throw new Error(
+      `cowboy launcher: refusing to resolve the binary name ${JSON.stringify(spec.binary)}`,
+    );
+  }
+  // The resolve runs before the proof so a proof that reaches the real
+  // binary reads it through `"$COWBOY_REAL"`, but the require stays after
+  // the proof: a proof whose body never touches the binary (an `echo` of a
+  // staged marker) answers the same with no binary on PATH, so a unit test
+  // of the proof mode needs no real binary. Only the launch requires one.
+  const lines = [
+    "#!/bin/sh",
+    `# ${spec.signature}`,
+    wrapperProbeLine(spec),
+    ...wrapperResolveLines(spec),
+  ];
   if (spec.proof !== undefined) {
     lines.push(
       `if [ "x$1" = "x${LAUNCHER_PROOF_FLAG}" ]; then ${spec.proof.body}; exit $?; fi`,
     );
   }
-  lines.push(spec.script, "");
+  lines.push(wrapperRequireLine(spec), spec.script, "");
   return lines.join("\n");
 }
 

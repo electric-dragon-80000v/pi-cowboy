@@ -142,6 +142,21 @@ const MODEL_FAILURE = "Model unavailable";
  * sessions, so a session found by scanning it would be a guess. It rides after
  * `"$@"` because it is `mini`'s flag rather than the binary's.
  */
+function opencodeEnvPrefix(
+  configDir: string,
+  explicitConfigFile: string | undefined,
+): string {
+  return [
+    explicitConfigFile === undefined
+      ? "unset OPENCODE_CONFIG"
+      : `export OPENCODE_CONFIG=${singleQuoteShellWord(explicitConfigFile)}`,
+    "unset OPENCODE_CONFIG_CONTENT",
+    `export OPENCODE_CONFIG_DIR=${singleQuoteShellWord(configDir)}`,
+    "export OPENCODE_DISABLE_PROJECT_CONFIG=1",
+    "export OPENCODE_DISABLE_AUTOUPDATE=1",
+  ].join("; ");
+}
+
 function launcherBody(
   configDir: string,
   sessionId: string,
@@ -155,13 +170,7 @@ function launcherBody(
       ? session
       : `${session} < ${singleQuoteShellWord(taskFile)}`;
   return [
-    explicitConfigFile === undefined
-      ? "unset OPENCODE_CONFIG"
-      : `export OPENCODE_CONFIG=${singleQuoteShellWord(explicitConfigFile)}`,
-    "unset OPENCODE_CONFIG_CONTENT",
-    `export OPENCODE_CONFIG_DIR=${singleQuoteShellWord(configDir)}`,
-    "export OPENCODE_DISABLE_PROJECT_CONFIG=1",
-    "export OPENCODE_DISABLE_AUTOUPDATE=1",
+    opencodeEnvPrefix(configDir, explicitConfigFile),
     launchEnvBody(envFile, command),
   ].join("; ");
 }
@@ -187,8 +196,13 @@ function launcherBody(
  * The typed proof command names only the wrapper's path, so the pane's echo
  * of it can never produce the token.
  */
-function definitionProof(subagentId: string): PaneProof {
-  const command = [
+function definitionProof(
+  subagentId: string,
+  configDir: string,
+  explicitConfigFile: string | undefined,
+  envFile: string | null,
+): PaneProof {
+  const probe = [
     '"$COWBOY_REAL" run --standalone',
     `--agent ${singleQuoteShellWord(subagentId)}`,
     `--model ${singleQuoteShellWord(PROOF_MODEL)}`,
@@ -196,8 +210,16 @@ function definitionProof(subagentId: string): PaneProof {
     `| grep -q ${singleQuoteShellWord(MODEL_FAILURE)}`,
     `&& echo ${DEFINITION_READY_MARKER}`,
   ].join(" ");
+  // The proof runs inside the wrapper's proof mode, before the launch — so
+  // it carries the launch's own environment with it. Without the staged
+  // `OPENCODE_CONFIG_DIR` (and the staged env file) the probe would read
+  // the ambient config and report the ambient agent, never the staged one.
+  const body = [
+    opencodeEnvPrefix(configDir, explicitConfigFile),
+    launchEnvBody(envFile, probe),
+  ].join("; ");
   return {
-    body: command,
+    body,
     output: DEFINITION_READY_MARKER,
     timeoutMs: DEFINITION_PROOF_TIMEOUT_MS,
     failure: `failed to prepare the pane: \`${OPENCODE_COMMAND} run --standalone --agent ${subagentId}\` never reported the staged definition — the definition staged for ${subagentId} is missing, unreadable, or not a primary agent, and opencode would run its own default agent instead. The agent did not start.`,
@@ -489,7 +511,12 @@ export const opencodeHarness: Harness<OpencodeLaunchRequest, OpencodeConfig> = {
       ),
       signature: LAUNCHER_SIGNATURE,
       readyMarker: LAUNCHER_READY_MARKER,
-      proof: definitionProof(launch.subagentId),
+      proof: definitionProof(
+        launch.subagentId,
+        configDir,
+        explicitConfigFile,
+        launch.envFile,
+      ),
     });
   },
   /**
