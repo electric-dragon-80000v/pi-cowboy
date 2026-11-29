@@ -498,12 +498,16 @@ describe("Agent status — the per-agent actions list", () => {
     ]);
   });
 
-  it("stops the agent from its actions list without waiting on the stop", async () => {
-    installManager([spawnedSpawn()]);
+  it("stops the agent in place and rebuilds its actions once the stop settles", async () => {
+    const spawn = spawnedSpawn();
+    installManager([spawn]);
     let releaseAbort: (() => void) | undefined;
     abortImpl = () =>
       new Promise<boolean>((resolve) => {
-        releaseAbort = () => resolve(true);
+        releaseAbort = () => {
+          settleStopped(spawn);
+          resolve(true);
+        };
       });
     const session = openAgentStatus();
     session.open(/◈ abcd1234-spawned-id/);
@@ -511,8 +515,8 @@ describe("Agent status — the per-agent actions list", () => {
 
     session.open("Stop");
 
-    // The list comes back with the stop still in flight, then the verdict lands.
-    expect(session.activeRow()?.label).toContain("◈ abcd1234-spawned-id");
+    // The actions stay up with the stop in flight; nothing is popped.
+    expect(session.activeRow()?.label).toBe("Stop");
     expect(session.closedScreens).toEqual([]);
     expect(session.notifications.map((n) => n.message)).toEqual([
       "Stopping agent abcd1234-spawned-id …",
@@ -526,6 +530,12 @@ describe("Agent status — the per-agent actions list", () => {
       message: "✓ Stopped abcd1234-spawned-id",
       kind: "info",
     });
+    // The same screen, entered again: the row that stopped the run is now the
+    // one that cleans it up.
+    const labels = session.rows().map((row) => row.label);
+    expect(labels).not.toContain("Stop");
+    expect(labels).toContain("Clean up");
+    expect(session.activeRow()?.label).toBe("View shell");
   });
 
   it("reports an agent that settled before the stop reached it", async () => {
@@ -572,9 +582,10 @@ describe("Agent status — the per-agent actions list", () => {
     expect(cleanedUp).toEqual(["beef5678-completed"]);
     expect(cleanupOpts).toEqual([{ id: "beef5678-completed", force: false }]);
     expect(session.closedScreens).toEqual([]);
-    // One step back: the flow leaves onto the actions it was asked from, the
-    // cursor still on the row that started it.
-    expect(session.activeRow()?.label).toBe("Clean up");
+    // One step back: the flow leaves onto the actions it was asked from,
+    // entered again.
+    expect(session.rows().map((row) => row.label)).toContain("Clean up");
+    session.focus("Clean up");
     expect(session.text()).toContain(
       "Close its pane and remove its worktree and merged branch",
     );
@@ -583,6 +594,33 @@ describe("Agent status — the per-agent actions list", () => {
         "✓ Cleaned up agent beef5678-completed: pane closed, worktree removed (/repo/.worktrees/fix-login), branch deleted (cow-fix-login-abcd1234)",
       kind: "info",
     });
+  });
+
+  it("steps up to the rebuilt list when a sweep removed the agent it showed", async () => {
+    const agents = [
+      completedSpawn("beef5678-completed"),
+      errorSpawn("cafe9999-errored"),
+    ];
+    installManager(agents);
+    cleanupImpl = (id) => {
+      const at = agents.findIndex((agent) => agent.id === id);
+      if (at >= 0) agents.splice(at, 1);
+      return Promise.resolve(fullTeardown(id));
+    };
+    const session = openAgentStatus();
+    session.open(/✓ beef5678-completed/);
+    await session.settle();
+
+    session.open("Clean up");
+    await session.settle();
+
+    // Its actions pointed at a run the sweep dropped, so one step up is the
+    // list rebuilt without it — not an actions list for a run that is gone.
+    expect(session.closedScreens).toEqual([]);
+    expect(session.activeRow()?.label).toContain("✗ cafe9999-errored");
+    expect(session.rows().map((row) => row.label)).not.toContain(
+      "✓ beef5678-completed",
+    );
   });
 
   it("reports a settled sweep whose screen the user left, and nothing else", async () => {

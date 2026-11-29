@@ -15,7 +15,6 @@ import {
   visibleWidth,
   type Component,
   type SelectItem,
-  type TUI,
 } from "@earendil-works/pi-tui";
 import type { AgentSpawn } from "../../types.js";
 import {
@@ -51,7 +50,6 @@ import {
 import type { Theme } from "../types.js";
 import { asListFields } from "./list-fields.js";
 import { ScreenHost } from "./screen-host.js";
-import { SwappableView } from "./swappable-view.js";
 import { createStatusCleanup } from "./menu-agent-status-cleanup.js";
 import { createStatusExport } from "./menu-agent-export.js";
 import { createStatusHandover } from "./menu-agent-handover.js";
@@ -289,15 +287,15 @@ async function showTextViewer(
 function stopAgentsOffMenu(
   ctx: ExtensionCommandContext,
   ids: readonly string[],
-): void {
+): Promise<void> {
   const manager = getManagerOrNull();
   const subject = agentSubject(ids);
   const action = actionReport(ctx.ui);
   if (!manager) {
     action.failed(`Failed to stop ${subject}`, "manager unavailable");
-    return;
+    return Promise.resolve();
   }
-  void (async () => {
+  return (async () => {
     let stopped = 0;
     const notStopped: { id: string; reason: string }[] = [];
     for (const id of ids) {
@@ -460,8 +458,9 @@ export function buildAgentActionsList(
       mergeAgentBranch(ctx, spawn, branch, reopen);
     } else if (item.value === "stop") {
       actionReport(ctx.ui).pending(`Stopping agent ${id}`);
-      done();
-      stopAgentsOffMenu(ctx, [spawn.id]);
+      // The actions stay put: they are rebuilt once the stop has settled, so
+      // the row that stopped the run is the one that then offers its cleanup.
+      void stopAgentsOffMenu(ctx, [spawn.id]).then(reopen);
     } else if (item.value === "cleanup") {
       // The flow keeps the menu open for the force decision, then hands the
       // teardown back to run off-menu; it reports every outcome itself.
@@ -486,48 +485,9 @@ const EMPTY_BODY: Component = {
   handleInput: () => {},
 };
 
-/**
- * One level's body, with the dialogs a flow shows in its place.
- *
- * `mount` takes the level's own body, `show` puts a dialog where that body was,
- * and `restore` puts it back — so a flow is a state of the screen it was
- * started from, never a place of its own, and a dialog's pages are the same
- * screen's pages rather than levels to rewind one by one. Both swaps step
- * aside once that screen is gone: a flow the user left changes nothing, which
- * leaves the work it started with only its outcome to report.
- */
-interface LevelFlow {
-  /** Show `content` as the level's body, and hand back what the level mounts. */
-  mount: (content: Component) => Component;
-  /** Show `dialog` in place of that body; false when the screen is gone. */
-  show: (dialog: Component) => boolean;
-  /** Put the level's own body back; false when the screen is gone. */
-  restore: () => boolean;
-}
-
-function createFlow(tui: TUI, stillHere: () => boolean): LevelFlow {
-  const view = new SwappableView(EMPTY_BODY);
-  let own: Component = EMPTY_BODY;
-  const swap = (body: Component): boolean => {
-    if (!stillHere()) return false;
-    view.activate(body);
-    tui.requestRender();
-    return true;
-  };
-  return {
-    mount: (content) => {
-      own = content;
-      view.activate(content);
-      return view;
-    },
-    show: swap,
-    restore: () => swap(own),
-  };
-}
-
 /** The agent list (the level's root) and one agent's actions above it. */
 export function agentStatusLevel(ctx: ExtensionCommandContext): MenuLevel {
-  return ({ tui, theme, nav, stillHere }) => {
+  return ({ theme, nav, show }) => {
     // Settled spawns outlive their session, so list them here.
     const initial = getManagerOrNull()?.listAgents(ALL_AGENT_PHASES) ?? [];
     if (initial.length === 0) {
@@ -614,87 +574,76 @@ export function agentStatusLevel(ctx: ExtensionCommandContext): MenuLevel {
     // SelectList never lands on separators itself.
     installSeparatorSkip(asListFields<SelectItem>(agentList));
 
-    /** Show the agent list again, rebuilt from the fleet as it is now. */
-    const rerunList = (): void => nav.refresh();
-
-    /** Leave one agent's actions, back on the list. */
-    const backToList = (): void => nav.pop();
-
-    const flow = createFlow(tui, stillHere);
+    /** The rows a sweep touched are gone, so the list is read again. */
+    const rebuildList = (): void => nav.refresh();
 
     const beginCleanupFromList = (ids: readonly string[]): void => {
-      // The dialogs show where the list was, so leaving the flow and showing
-      // the list again are one step — rebuilt, because the rows it swept are
-      // gone — and only while that list is still the screen the user is on.
-      const leaveToList = (): void => {
-        if (!stillHere()) return;
-        rerunList();
-      };
       createStatusCleanup({
         ctx,
         theme,
-        show: flow.show,
-        showList: leaveToList,
-        back: leaveToList,
+        show,
+        showList: rebuildList,
+        back: rebuildList,
+        refresh: rebuildList,
       })(ids);
     };
 
-    /** One agent's actions: the second level. */
+    /**
+     * One agent's actions: the second level. The run is looked up by id on
+     * every build, so a rebuild shows it as it is now — and steps up to the
+     * list once a cleanup has dropped it.
+     */
     const actionsLevel =
-      (spawn: AgentSpawn): MenuLevel =>
-      async ({ stillHere: stillOnActions }) => {
+      (spawnId: string): MenuLevel =>
+      async ({ nav, show, restore }) => {
+        const spawn = getManagerOrNull()
+          ?.listAgents(ALL_AGENT_PHASES)
+          .find((candidate) => candidate.id === spawnId);
+        if (spawn === undefined) {
+          // A sweep dropped it: the list it came from is the screen below.
+          nav.back();
+          return EMPTY_BODY;
+        }
         const branch = worktreeBranch(spawn);
         const merge = branch !== undefined && (await offerMerge(spawn, branch));
-        if (!stillOnActions()) return EMPTY_BODY;
-        const flow = createFlow(tui, stillOnActions);
+
+        /** Enter these actions again, from the run as it is now. */
+        const rebuild = (): void => nav.refresh();
 
         const beginCleanupFromActions = (ids: readonly string[]): void => {
           createStatusCleanup({
             ctx,
             theme,
-            show: flow.show,
+            show,
             // A declined offer ends on the list, whose row carries the reason.
-            showList: () => {
-              if (!stillOnActions()) return;
-              nav.pop();
-              rerunList();
-            },
-            // A sweep is settled: the actions it was asked from are back.
-            back: flow.restore,
+            showList: () => nav.back(),
+            // The force decision hands the teardown back off-menu, so the
+            // actions it was asked from stay up while it runs.
+            back: restore,
+            // The sweep has settled: the actions it was asked from are rebuilt.
+            refresh: rebuild,
           })(ids);
         };
 
         const beginHandover = (target: AgentSpawn): void => {
-          createStatusHandover({
-            ctx,
-            theme,
-            show: flow.show,
-            leave: flow.restore,
-          })(target);
+          createStatusHandover({ ctx, theme, show, leave: restore })(target);
         };
 
         const beginExport = (target: AgentSpawn): void => {
-          createStatusExport({
-            ctx,
-            theme,
-            show: flow.show,
-            leave: flow.restore,
-          })(target);
+          createStatusExport({ ctx, theme, show, leave: restore })(target);
         };
 
-        return flow.mount(
-          buildAgentActionsList(
-            ctx,
-            spawn,
-            theme,
-            backToList,
-            () => nav.close(),
-            beginCleanupFromActions,
-            beginHandover,
-            beginExport,
-            merge,
-            () => nav.refresh(),
-          ),
+        return buildAgentActionsList(
+          ctx,
+          spawn,
+          theme,
+          () => nav.back(),
+          () => nav.close(),
+          beginCleanupFromActions,
+          beginHandover,
+          beginExport,
+          merge,
+          rebuild,
         );
       };
 
@@ -704,7 +653,7 @@ export function agentStatusLevel(ctx: ExtensionCommandContext): MenuLevel {
         actionReport(ctx.ui).pending(`Stopping ${active.length} agent(s)`);
         // The list is the level the stop was asked from: one step up is out.
         nav.pop();
-        stopAgentsOffMenu(
+        void stopAgentsOffMenu(
           ctx,
           active.map((r) => r.id),
         );
@@ -720,18 +669,16 @@ export function agentStatusLevel(ctx: ExtensionCommandContext): MenuLevel {
       }
       const spawn = agents.find((r) => r.id === item.value);
       if (spawn) {
-        nav.push(actionsLevel(spawn));
+        nav.push(actionsLevel(spawn.id));
       }
     };
-    agentList.onCancel = () => nav.pop();
+    agentList.onCancel = () => nav.back();
 
-    return flow.mount(
-      new SettingsListWrapper(agentList, {
-        title: "Status",
-        theme,
-        passthroughKeys: true,
-      }),
-    );
+    return new SettingsListWrapper(agentList, {
+      title: "Status",
+      theme,
+      passthroughKeys: true,
+    });
   };
 }
 

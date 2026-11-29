@@ -253,7 +253,7 @@ export function worktreeCommandLevel(
         onDone: (accepted) => {
           void continueFlow(accepted);
         },
-        onCancel: () => nav.pop(),
+        onCancel: () => nav.back(),
       }),
       { title: "Worktree Name", theme, passthroughKeys: true },
     );

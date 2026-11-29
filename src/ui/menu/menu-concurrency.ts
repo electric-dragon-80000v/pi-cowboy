@@ -583,14 +583,14 @@ export function concurrencySettingsLevel(
       15,
       buildSettingsListTheme(theme),
       () => triggerRebuild(),
-      () => nav.pop(),
+      () => nav.back(),
       nav,
       "Concurrency Settings",
     );
     return new SettingsListWrapper(settingsList, {
       title: "Concurrency Settings",
       theme,
-      onCancel: () => nav.pop(),
+      onCancel: () => nav.back(),
       onRebuild: (r) => {
         rebuild = r;
       },

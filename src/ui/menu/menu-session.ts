@@ -182,8 +182,11 @@ export function pushableItems(
       done: (value?: string, options?: { navigateTo?: string }) => void,
     ): ReturnType<NonNullable<SettingItem["submenu"]>> => {
       let opened = false;
+      // The child closes through its own navigation: by the time it does, the
+      // row it was opened from is no longer the top.
+      let childNav: MenuNavigation | undefined;
       const body = factory(currentValue, (value, options) => {
-        if (opened) nav.pop();
+        if (opened) childNav?.pop();
         done(value, options);
       });
       // A row that navigates itself (pushing the flow it leads to) returns the
@@ -192,8 +195,9 @@ export function pushableItems(
       opened = true;
       // The child is a screen of its own now, so it gets the frame the list it
       // came from used to draw around it — unless it brings one already.
-      nav.push(({ theme }) =>
-        body instanceof SettingsListWrapper
+      nav.push(({ theme, nav: pushedNav }) => {
+        childNav = pushedNav;
+        return body instanceof SettingsListWrapper
           ? body
           : new SettingsListWrapper(body, {
               title,
@@ -203,8 +207,8 @@ export function pushableItems(
               passthroughKeys: !(
                 body instanceof SettingsList || body instanceof SelectList
               ),
-            }),
-      );
+            });
+      });
       return CLOSED_SUBMENU;
     };
     (wrapped as { [PUSHED]?: true })[PUSHED] = true;

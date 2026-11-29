@@ -230,14 +230,14 @@ export function spawnOptionsLevel(ctx: ExtensionCommandContext): MenuLevel {
         // Submenu rows rebuild to refresh value + tag; toggle rows update in place (a rebuild would reset the cursor).
         if (items.some((i) => i.id === id && i.submenu)) triggerRebuild();
       },
-      () => nav.pop(),
+      () => nav.back(),
       nav,
       "Agent settings",
     );
     return new SettingsListWrapper(settingsList, {
       title: "Agent settings",
       theme,
-      onCancel: () => nav.pop(),
+      onCancel: () => nav.back(),
       onRebuild: (r) => {
         rebuild = r;
       },

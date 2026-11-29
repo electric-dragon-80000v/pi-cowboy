@@ -1,8 +1,9 @@
 /**
  * menu-agent-status-cleanup.test.ts — the status menu's two-phase cleanup
  * workflow (createStatusCleanup) at the module boundary: a stub view and stub
- * show/showList/back, not a whole menu. The menu-level wiring (that "Clean up" enters
- * the flow, that a clean sweep closes the menu) stays in agent-status-menu.test.ts.
+ * show/showList/back/refresh, not a whole menu. The menu-level wiring (that
+ * "Clean up" enters the flow, that a clean sweep closes the menu) stays in
+ * agent-status-menu.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
@@ -53,6 +54,7 @@ const flush = (): Promise<void> =>
 function buildFlow() {
   const showList = vi.fn();
   const back = vi.fn();
+  const refresh = vi.fn();
   const notify = vi.fn();
   const requestRender = vi.fn();
   const ctx = { ui: { notify, theme } } as unknown as ExtensionCommandContext;
@@ -74,11 +76,13 @@ function buildFlow() {
     },
     showList,
     back,
+    refresh,
   });
   return {
     beginCleanup,
     showList,
     back,
+    refresh,
     notify,
     requestRender,
     text: () => stripTerminalSequences(view.render(80).join("\n")),
@@ -94,7 +98,7 @@ beforeEach(() => {
 });
 
 describe("createStatusCleanup", () => {
-  it("runs the non-force pass first, then forces on Y and steps back", async () => {
+  it("runs the non-force pass first, then forces on Y and rebuilds the screen", async () => {
     cleanupImpl = (id, opts) =>
       opts?.force ? forcedTeardown(id) : dirtyRefusal(id);
     const flow = buildFlow();
@@ -130,6 +134,8 @@ describe("createStatusCleanup", () => {
     ]);
     expect(flow.back).toHaveBeenCalledTimes(1);
     expect(flow.showList).not.toHaveBeenCalled();
+    // The forced pass changed what that screen shows, so it is rebuilt.
+    expect(flow.refresh).toHaveBeenCalledTimes(1);
     expect(flow.notify).toHaveBeenCalledWith(
       "✓ Cleaned up agent beef5678-completed forced — has uncommitted changes: pane closed, worktree removed (/repo/.worktrees/fix-login), branch deleted (cow-fix-login-abcd1234)",
       "info",
@@ -217,7 +223,8 @@ describe("createStatusCleanup", () => {
     await flush();
 
     expect(flow.text()).not.toContain("Force");
-    expect(flow.back).toHaveBeenCalledTimes(1);
+    expect(flow.refresh).toHaveBeenCalledTimes(1);
+    expect(flow.back).not.toHaveBeenCalled();
     expect(flow.showList).not.toHaveBeenCalled();
     expect(flow.notify).toHaveBeenCalledWith(
       "✓ Did not clean up agent beef5678-completed: state could not be verified (missing worktree path or repo cwd) pane closed",
@@ -250,5 +257,6 @@ describe("createStatusCleanup", () => {
       true,
     ]);
     expect(flow.back).toHaveBeenCalledTimes(1);
+    expect(flow.refresh).toHaveBeenCalledTimes(1);
   });
 });

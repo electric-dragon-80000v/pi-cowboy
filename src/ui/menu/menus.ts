@@ -93,14 +93,14 @@ export function settingsLevel(
           store.mutate.agent.setGrazingEnabled(value === "ON");
         }
       },
-      () => nav.pop(),
+      () => nav.back(),
       nav,
       "Settings",
     );
     return new SettingsListWrapper(settingsList, {
       title: "Settings",
       theme,
-      onCancel: () => nav.pop(),
+      onCancel: () => nav.back(),
     });
   };
 }

@@ -1,9 +1,11 @@
 /**
  * menu-levels.test.ts — the level stack on its own, against a host that records
  * what it is asked to show: the root it is born holding, a push on top, a pop
- * that returns to the body the user left, an empty stack handing the menu back,
- * a refresh that rebuilds the top, and the one invariant behind all of them —
- * a builder mounts only while it is still the top entry.
+ * that returns to the body the user left, a back that rebuilds it, an empty
+ * stack handing the menu back, a refresh that rebuilds the top, a dialog shown
+ * in place of a level's body, and the invariants behind all of them — a
+ * builder mounts only while it is still the top entry, and the steps a level
+ * was handed stop acting once it is not.
  */
 import { describe, expect, it } from "vitest";
 import type {
@@ -16,7 +18,9 @@ import {
   LevelStack,
   NO_LEVEL,
   type LevelHost,
+  type LevelSteps,
   type MenuLevel,
+  type MenuNavigation,
 } from "../../src/ui/menu/menu-levels.js";
 
 /** A body recording that it rendered, so a test can tell instances apart. */
@@ -103,6 +107,62 @@ describe("level stack — the stack's own operations", () => {
     expect(view.shown).toEqual(["list", "actions", "list"]);
   });
 
+  it("rebuilds the level below when leaving with back", async () => {
+    const view = host();
+    let built = 0;
+    const stack = new LevelStack(view, screen, () => body(`list-${++built}`));
+    stack.push(() => body("actions"));
+    await settle();
+
+    stack.back();
+    await settle();
+
+    expect(stack.depth).toBe(1);
+    expect(view.shown).toEqual(["list-1", "actions", "list-2"]);
+  });
+
+  it("keeps the leaving body up until the rebuilt one mounts", async () => {
+    const view = host();
+    let built = 0;
+    let second: { release: () => void } | undefined;
+    const stack = new LevelStack(view, screen, async () => {
+      const run = ++built;
+      if (run === 2) {
+        const waited = deferred();
+        second = waited;
+        await waited.promise;
+      }
+      return body(`list-${run}`);
+    });
+    await settle();
+    stack.push(() => body("actions"));
+    await settle();
+
+    stack.back();
+    await settle();
+
+    // The cached "list-1" is never shown: the actions screen stays until the
+    // rebuild is ready to take its place.
+    expect(view.shown).toEqual(["list-1", "actions"]);
+
+    second?.release();
+    await settle();
+
+    expect(view.shown).toEqual(["list-1", "actions", "list-2"]);
+  });
+
+  it("leaves the menu when back is asked at the root", async () => {
+    const view = host();
+    const stack = new LevelStack(view, screen, () => body("list"));
+    await settle();
+
+    stack.back();
+    await settle();
+
+    expect(stack.depth).toBe(0);
+    expect(view.finished).toBe(1);
+  });
+
   it("pops the root into an empty stack, hands the menu back, and reports NO_LEVEL after", async () => {
     const view = host();
     const stack = new LevelStack(view, screen, () => body("list"));
@@ -125,6 +185,33 @@ describe("level stack — the stack's own operations", () => {
 
     expect(stack.depth).toBe(2);
     expect(view.shown).toEqual(["list", "actions", "actions"]);
+  });
+
+  it("stops a level's navigation once another level is on top", async () => {
+    const view = host();
+    let listNav: MenuNavigation | null = null;
+    let built = 0;
+    const stack = new LevelStack(view, screen, ({ nav }) => {
+      listNav = nav;
+      return body(`list-${++built}`);
+    });
+    stack.push(() => body("actions"));
+    await settle();
+
+    listNav!.refresh();
+    listNav!.pop();
+    await settle();
+
+    // The list below is not the screen being driven, so neither step lands.
+    expect(stack.depth).toBe(2);
+    expect(view.shown).toEqual(["list-1", "actions"]);
+
+    stack.pop();
+    await settle();
+    listNav!.refresh();
+    await settle();
+
+    expect(view.shown).toEqual(["list-1", "actions", "list-1", "list-2"]);
   });
 
   it("empties on close after which nothing mounts and nothing is on top", async () => {
@@ -214,6 +301,39 @@ describe("level stack — a builder mounts only while it is the top", () => {
 
     expect(view.shown).toEqual([]);
     expect(view.finished).toBe(1);
+  });
+
+  it("shows a dialog in place of the level's body and puts the body back", async () => {
+    const view = host();
+    let steps: LevelSteps | null = null;
+    const stack = new LevelStack(view, screen, (levelSteps) => {
+      steps = levelSteps;
+      return body("list");
+    });
+    await settle();
+
+    expect(steps!.show(body("dialog"))).toBe(true);
+    expect(steps!.restore()).toBe(true);
+    await settle();
+
+    expect(stack.depth).toBe(1);
+    expect(view.shown).toEqual(["list", "dialog", "list"]);
+  });
+
+  it("refuses a dialog once its level is no longer the top", async () => {
+    const view = host();
+    let steps: LevelSteps | null = null;
+    const stack = new LevelStack(view, screen, (levelSteps) => {
+      steps = levelSteps;
+      return body("list");
+    });
+    await settle();
+    stack.push(() => body("actions"));
+    await settle();
+
+    expect(steps!.show(body("dialog"))).toBe(false);
+    expect(steps!.restore()).toBe(false);
+    expect(view.shown).toEqual(["list", "actions"]);
   });
 
   it("gives every level the navigation that acts on the stack", async () => {

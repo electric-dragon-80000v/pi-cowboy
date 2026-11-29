@@ -6,8 +6,9 @@
  * When (and only when) a run refuses for a *forceable* reason, the workflow
  * offers `Force`, then a destructive confirmation that names the checkout and
  * what force would discard. Everything else — the successful teardowns, the
- * refusals force cannot touch — is reported as it lands, and a clean sweep puts
- * the screen it was started from back.
+ * refusals force cannot touch — is reported as it lands, and a clean sweep
+ * shows the screen it was started from again, rebuilt, because the sweep is
+ * what changed it.
  *
  * The force override lives here so it can never leak into `cleanup_cowboy_agent`:
  * the tool takes no options, and this is the only caller that passes `force`.
@@ -54,8 +55,10 @@ export interface StatusCleanupDeps {
   show: (body: Component) => boolean;
   /** Leave the flow for the agent list, rebuilt: where a declined offer's reason reads. */
   showList: () => void;
-  /** Leave the flow one level back, onto the level that started it. */
+  /** Leave the flow one level back, onto the level that started it, as it was. */
   back: () => void;
+  /** Show the level that started this flow again, rebuilt, once a sweep settled. */
+  refresh: () => void;
 }
 
 /** One id's outcome from a cleanup pass: its report, or the throw that stopped it. */
@@ -177,7 +180,7 @@ function forceOfferList(
 export function createStatusCleanup(
   deps: StatusCleanupDeps,
 ): (ids: readonly string[]) => void {
-  const { ctx, theme, show, showList, back } = deps;
+  const { ctx, theme, show, showList, back, refresh } = deps;
 
   /** The second force step: spell out the consequence and require a Y. */
   const askForceConfirm = (
@@ -213,6 +216,8 @@ export function createStatusCleanup(
               return { force: reason ? { reason } : {} };
             });
             reportCleanupOutcomes(ctx, forced);
+            // The forced pass changed what the screen shows, as any sweep does.
+            refresh();
           })();
         },
       }),
@@ -281,9 +286,10 @@ export function createStatusCleanup(
         if (!offerForce(refusals)) reportCleanupOutcomes(ctx, refusals);
         return;
       }
-      // Nothing was left to decide: a clean sweep is settled, and a refusal
-      // this flow cannot override leaves the agent listed with its reason.
-      back();
+      // Nothing was left to decide: a clean sweep is settled, so the screen it
+      // was started from reads its state again. A refusal this flow cannot
+      // override leaves the agent listed with its reason.
+      refresh();
     })();
   };
 }

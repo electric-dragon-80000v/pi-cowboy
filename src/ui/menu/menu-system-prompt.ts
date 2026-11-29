@@ -127,14 +127,14 @@ export function systemPromptLevel(ctx: ExtensionCommandContext): MenuLevel {
       10,
       buildSettingsListTheme(theme),
       onChange,
-      () => nav.pop(),
+      () => nav.back(),
       nav,
       "System Prompt",
     );
     return new SettingsListWrapper(settingsList, {
       title: "System Prompt",
       theme,
-      onCancel: () => nav.pop(),
+      onCancel: () => nav.back(),
       onRebuild: (r) => {
         rebuild = r;
       },

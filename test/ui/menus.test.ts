@@ -439,8 +439,9 @@ describe("Agents menu — the rows that hand off to a full-screen flow", () => {
     await session.settle();
 
     expect(session.title()).toBe("Agents");
-    // The level below is shown as it was left, cursor included.
-    expect(session.activeRow()?.label).toBe("Settings");
+    // The level below is rebuilt rather than restored, so the fresh list opens
+    // on its first row.
+    expect(session.activeRow()?.label).toBe("Model overrides");
   });
 
   it("closes the menu when the list itself is cancelled", async () => {
