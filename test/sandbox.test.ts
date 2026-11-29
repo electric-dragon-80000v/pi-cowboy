@@ -664,7 +664,11 @@ describe("AgentSandbox.teardown", () => {
     const root = tempRoot();
     const worktreePath = path.join(root, "cow-fix-login-abc12345");
     const sandbox = await allocated(worktreePath);
-
+    // Herdr's worktree removal deletes the checkout along with the workspace.
+    releaseMock.mockImplementation(async () => {
+      fs.rmSync(worktreePath, { recursive: true, force: true });
+      return true;
+    });
     await expect(sandbox.teardown(pi)).resolves.toEqual({
       kind: "removed",
       path: worktreePath,

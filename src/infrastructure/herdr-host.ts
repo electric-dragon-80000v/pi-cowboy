@@ -87,13 +87,16 @@ async function nameAdoptedTab(
 }
 
 /**
- * The workspace a checkout lives in, and any pane there free to carry a first
- * agent.
+ * The workspace a checkout lives in, and the pane at its root when no agent
+ * occupies it.
  *
- * `vacant` is the root pane of a workspace `worktree open` has just created: it
- * hosts no agent, so it is spot 1 rather than clutter to leave behind. A
- * workspace that was already open has no vacancy — its root pane belongs to the
- * agent that opened it, which is exactly the pane this must never reuse.
+ * `vacant` is the workspace's root tab and pane, offered while the workspace
+ * holds no agent: the root pane is then a free pane, which makes it spot 1
+ * rather than clutter to leave beside the first agent. Once an agent lives in
+ * the workspace the root pane belongs to it, and every later spot is a tab of
+ * its own. Herdr keeps a checkout's workspace after its agent exits, so a
+ * checkout that is already open with nothing running in it is exactly this
+ * case — vacancy is a fact about the workspace, never about who opened it.
  */
 interface WorktreeSpace {
   readonly workspaceId: string;
@@ -101,36 +104,35 @@ interface WorktreeSpace {
 }
 
 /**
- * The workspace already hosting a checkout, or undefined when it is not open.
- * A failed read is not evidence either way, so it is left to `worktree open` to
- * answer — and `worktree open` reports `already_open` for the same case, which
- * is why the race is handled there rather than assumed away here.
+ * Whether herdr's registry names a pane in this workspace. A failed read
+ * answers yes: a space that cannot be proven empty is not one to place an agent
+ * into, and the launch then takes a tab of its own.
  */
-async function openWorkspaceFor(
+async function workspaceHasAgent(
   pi: ExtensionAPI,
-  repoCwd: string,
-  worktreePath: string,
-): Promise<string | undefined> {
-  const wanted = normalizeHerdrPath(worktreePath);
-  const tracked = await listWorktrees(pi, repoCwd).catch(() => []);
-  return tracked.find((entry) => normalizeHerdrPath(entry.path) === wanted)
-    ?.openWorkspaceId;
+  workspaceId: string,
+): Promise<boolean> {
+  try {
+    const records = await listAgentRecords(pi);
+    return records.some((record) => record.workspaceId === workspaceId);
+  } catch {
+    return true;
+  }
 }
 
 /**
- * Ensure the checkout's herdr workspace exists, and report it along with the
- * free pane it may already hold. Adopting a checkout and finding one already
- * adopted answer the same way — a workspace to place into — because the step
- * after this one never asks how the space came to be.
+ * Adopt the checkout's herdr workspace and report whether its root pane is
+ * still free. `worktree open` is idempotent: on a checkout herdr already has
+ * open it answers `already_open` along with that workspace's root tab and pane,
+ * which is the address vacancy is about — so opening and finding open answer
+ * the same way, and nothing here has to guess whether the space predates this
+ * launch.
  */
 async function ensureWorktreeSpace(
   pi: ExtensionAPI,
   checkout: { path: string; repoCwd: string; branch: string },
 ): Promise<WorktreeSpace> {
   const { path: wtPath, repoCwd: mainRoot, branch } = checkout;
-  const openWorkspaceId = await openWorkspaceFor(pi, mainRoot, wtPath);
-  if (openWorkspaceId !== undefined) return { workspaceId: openWorkspaceId };
-
   const result = await runHerdr(
     pi,
     [
@@ -155,17 +157,16 @@ async function ensureWorktreeSpace(
   const tabId = strField(objectField(result, "tab"), "tab_id");
   const paneId = strField(objectField(result, "root_pane"), "pane_id");
   const openBranch = strField(objectField(result, "worktree"), "branch");
-  // The probe above is a separate round trip, so another spawn may have opened
-  // the checkout in between; herdr says so in its own answer. Its tab and pane
-  // then belong to that agent, and its workspace is not this launch's to remove.
   if (boolField(result, "already_open") === true) {
+    // The workspace belongs to the run that opened it: this launch never
+    // removes it, and only its root pane may still be free.
     if (workspaceId === undefined || openBranch !== branch) {
       throw new HerdrError(
         `herdr reports ${wtPath} already open, but not as "${branch}": ${JSON.stringify(result).slice(0, 300)}. Nothing was launched.`,
         undefined,
       );
     }
-    return { workspaceId };
+    return await spaceIn(pi, workspaceId, tabId, paneId);
   }
   if (!openPath || !workspaceId || !tabId || !paneId || openBranch !== branch) {
     // Remove only what this adoption created; the git checkout and branch
@@ -185,7 +186,20 @@ async function ensureWorktreeSpace(
       undefined,
     );
   }
-  return { workspaceId, vacant: { tabId, paneId } };
+  return await spaceIn(pi, workspaceId, tabId, paneId);
+}
+
+/** The space a workspace offers this launch: its id, and its root pane while no agent lives there. */
+async function spaceIn(
+  pi: ExtensionAPI,
+  workspaceId: string,
+  tabId: string | undefined,
+  paneId: string | undefined,
+): Promise<WorktreeSpace> {
+  const free = tabId !== undefined && paneId !== undefined;
+  return !free || (await workspaceHasAgent(pi, workspaceId))
+    ? { workspaceId }
+    : { workspaceId, vacant: { tabId, paneId } };
 }
 
 /**
@@ -329,9 +343,27 @@ export function createHerdrHost(pi: ExtensionAPI): AgentHost {
   };
 
   /**
+   * Spaces whose root pane this host has already placed an agent in. A spot is
+   * reserved before any tab exists, and herdr only lists an agent once `agent
+   * start` registers it, so two placements taken back to back would otherwise
+   * both read the same root pane as free.
+   */
+  const adoptedRootPanes = new Set<string>();
+
+  /** The workspace's root pane for spot 1, claimed once per host (see `adoptedRootPanes`). */
+  const claimRootPane = (
+    space: WorktreeSpace,
+  ): { readonly tabId: string; readonly paneId: string } | undefined => {
+    if (space.vacant === undefined) return undefined;
+    if (adoptedRootPanes.has(space.workspaceId)) return undefined;
+    adoptedRootPanes.add(space.workspaceId);
+    return space.vacant;
+  };
+
+  /**
    * Take the next free spot in a workspace: number it, and give it a tab of its
-   * own. A workspace this call created offers its root pane as spot 1 (nothing
-   * lives there yet); every later spot is a new tab beside the ones in use.
+   * own. Spot 1 takes the workspace's root pane while that pane is still free;
+   * every other spot is a new tab beside the ones in use.
    *
    * The spot is numbered before any tab exists, so a space with nothing left
    * refuses without leaving a tab no agent will ever fill.
@@ -343,9 +375,9 @@ export function createHerdrHost(pi: ExtensionAPI): AgentHost {
     baseName: string,
   ): Promise<AgentHostRef> => {
     const spot = await reserveSpot(baseName);
-    // Spot 1 of a workspace just created has a pane nothing occupies; every
-    // other spot needs a tab of its own, so it never lands in a pane in use.
-    const vacant = spot.index === 1 ? space.vacant : undefined;
+    // Only spot 1 can sit at a workspace's root, and only one spot ever does:
+    // every later spot needs a tab of its own, so it never lands in a pane in use.
+    const vacant = spot.index === 1 ? claimRootPane(space) : undefined;
     const placed =
       vacant ??
       (await createAgentTab(pi, {

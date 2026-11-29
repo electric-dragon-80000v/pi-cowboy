@@ -91,25 +91,33 @@ function hostRefFor(
 
 /* ── Removal ───────────────────────────────────────────────────────────── */
 
-/** Remove the extension-owned worktree (failures reported, not hidden); a missing ref/workspace means never adopted, so the git fallback removes it. */
+/**
+ * Remove the extension-owned worktree (failures reported, not hidden); a missing
+ * ref/workspace means never adopted, so the git fallback removes it.
+ *
+ * A workspace is released through herdr and the checkout is then read back: the
+ * workspace can be gone (its last pane closed with it) while the checkout it
+ * held still sits on disk, and only the git plane can remove that one.
+ */
 async function removeOwnedTree(
   deps: CleanupDeps,
   worktree: WorktreeTarget,
   ref?: AgentHostRef,
 ): Promise<Extract<WorktreeOutcome, { kind: "removed" | "removal-failed" }>> {
   const viaHost = workspaceRemovalTarget(worktree, ref);
+  const released =
+    viaHost === undefined || (await deps.removeSpaceAssociation(viaHost));
   const removed =
-    viaHost !== undefined
-      ? await deps.removeSpaceAssociation(viaHost)
-      : await deps.removeGitWorktree(worktree.worktreePath, worktree.repoCwd);
+    released &&
+    (!(await deps.worktreeExists(worktree.worktreePath)) ||
+      (await deps.removeGitWorktree(worktree.worktreePath, worktree.repoCwd)));
   if (!removed) {
     return {
       kind: "removal-failed",
       path: worktree.worktreePath,
-      detail:
-        viaHost !== undefined
-          ? "herdr did not confirm the worktree removal"
-          : "git did not confirm the worktree removal",
+      detail: released
+        ? "git did not confirm the worktree removal"
+        : "herdr did not release the worktree's workspace",
     };
   }
   return { kind: "removed", path: worktree.worktreePath };

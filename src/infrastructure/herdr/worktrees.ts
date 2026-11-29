@@ -11,6 +11,7 @@ import {
   boolField,
   HerdrError,
   HerdrTransport,
+  isWorkspaceGoneError,
   objectField,
   strField,
 } from "./herdr-transport.js";
@@ -37,7 +38,12 @@ export interface HerdrWorktreeInfo {
 export class HerdrWorktrees {
   constructor(private readonly transport: HerdrTransport) {}
 
-  /** Remove a herdr-managed worktree. Best effort; true when herdr confirmed it. */
+  /**
+   * Remove a herdr-managed worktree. Best effort; true when herdr confirmed it.
+   * A workspace whose last pane closed is already gone, so herdr's
+   * `workspace_not_found` is a confirmed release, not a failure — the checkout
+   * it held, if any survived it, is the git plane's to remove.
+   */
   async removeHerdrWorktree(workspaceId: string): Promise<boolean> {
     try {
       await this.transport.call(
@@ -45,9 +51,9 @@ export class HerdrWorktrees {
         { timeoutMs: WORKTREE_REMOVE_TIMEOUT_MS },
       );
       return true;
-    } catch {
-      // best effort — worktree may already be gone
-      return false;
+    } catch (err) {
+      // best effort — the worktree or its workspace may already be gone
+      return isWorkspaceGoneError(err);
     }
   }
 

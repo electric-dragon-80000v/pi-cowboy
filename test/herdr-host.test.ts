@@ -95,6 +95,27 @@ const REF: AgentHostRef = {
   paneCreated: true,
 };
 
+/** Herdr's `worktree open` answer for a checkout it already has open at `workspaceId`. */
+function alreadyOpen(workspaceId: string, branch = "cow-fix-01234567") {
+  return {
+    already_open: true,
+    worktree: { path: "/wt", branch },
+    workspace: { workspace_id: workspaceId },
+    tab: { tab_id: `${workspaceId}:t1` },
+    root_pane: { pane_id: `${workspaceId}:p1` },
+  };
+}
+
+/** A live agent record in `workspaceId`; its presence is what makes the root pane someone else's. */
+function agentIn(workspaceId: string, paneId: string) {
+  return {
+    name: `${workspaceId}-agent`,
+    state: "working",
+    paneId,
+    workspaceId,
+  };
+}
+
 describe("start", () => {
   it("sets herdr's pi identity in the pane before the agent starts", async () => {
     const host = createHerdrRuntime({} as ExtensionAPI).host;
@@ -505,10 +526,9 @@ describe("createHerdrRuntime host.hostAt on an already-open checkout", () => {
   };
 
   it("opens a new tab instead of reusing the pane an agent already occupies", async () => {
-    // The live agent that already holds this checkout: its tab and root pane.
-    listWorktreesMock.mockResolvedValue([
-      { path: "/wt", branch: "cow-fix-01234567", openWorkspaceId: "w1" },
-    ]);
+    // Herdr has this checkout open, and its root pane hosts a live agent.
+    runHerdrMock.mockResolvedValue(alreadyOpen("w1"));
+    listAgentRecordsMock.mockResolvedValue([agentIn("w1", "w1:p1")]);
     createAgentTabMock.mockResolvedValue({ tabId: "w1:t2", paneId: "w1:p2" });
 
     await expect(createHerdrRuntime(pi).host.hostAt(request)).resolves.toEqual({
@@ -520,9 +540,7 @@ describe("createHerdrRuntime host.hostAt on an already-open checkout", () => {
       paneCreated: true,
     });
 
-    // The checkout is adopted, never re-opened: `worktree open` on an open
-    // checkout answers with the existing pane, which is another agent's.
-    expect(runHerdrMock).not.toHaveBeenCalled();
+    // The workspace belongs to the agent that opened it, so it is never removed.
     expect(removeHerdrWorktreeMock).not.toHaveBeenCalled();
     expect(createAgentTabMock).toHaveBeenCalledWith(pi, {
       workspaceId: "w1",
@@ -532,9 +550,8 @@ describe("createHerdrRuntime host.hostAt on an already-open checkout", () => {
   });
 
   it("does not retitle the live agent's pane or tab", async () => {
-    listWorktreesMock.mockResolvedValue([
-      { path: "/wt", branch: "cow-fix-01234567", openWorkspaceId: "w1" },
-    ]);
+    runHerdrMock.mockResolvedValue(alreadyOpen("w1"));
+    listAgentRecordsMock.mockResolvedValue([agentIn("w1", "w1:p1")]);
     createAgentTabMock.mockResolvedValue({ tabId: "w1:t2", paneId: "w1:p2" });
 
     await createHerdrRuntime(pi).host.hostAt(request);
@@ -549,16 +566,60 @@ describe("createHerdrRuntime host.hostAt on an already-open checkout", () => {
     });
   });
 
-  it("opens a new tab when a racing open reports the checkout already open", async () => {
-    // The pre-probe saw nothing, then another spawn adopted the checkout.
-    listWorktreesMock.mockResolvedValue([]);
-    runHerdrMock.mockResolvedValue({
-      already_open: true,
-      worktree: { path: "/wt", branch: "cow-fix-01234567" },
-      workspace: { workspace_id: "w1" },
-      tab: { tab_id: "w1:t1" },
-      root_pane: { pane_id: "w1:p1" },
+  it("adopts the root pane of a workspace herdr has open with no agent in it", async () => {
+    // Herdr keeps a checkout's workspace after its agent has gone, so a
+    // workspace with nothing running in it still offers its root pane.
+    runHerdrMock.mockResolvedValue(alreadyOpen("w1"));
+    listAgentRecordsMock.mockResolvedValue([]);
+
+    await expect(createHerdrRuntime(pi).host.hostAt(request)).resolves.toEqual({
+      multiplexer: "herdr",
+      name: "cow-fix-01234567-1",
+      paneId: "w1:p1",
+      tabId: "w1:t1",
+      workspaceId: "w1",
+      paneCreated: false,
     });
+
+    // The root tab is the first agent's spot, not a second tab beside one.
+    expect(createAgentTabMock).not.toHaveBeenCalled();
+    expect(renamePaneMock).toHaveBeenCalledWith(pi, "w1:p1", {
+      kind: "label",
+      label: "🐄 fix login",
+    });
+    expect(renameTabMock).toHaveBeenCalledWith(pi, "w1:t1", "🐄 fix login");
+  });
+
+  it("gives a workspace's root pane to one placement only", async () => {
+    // Two placements taken before either launches must not both claim the pane:
+    // herdr lists an agent only once `agent start` registers it.
+    runHerdrMock.mockResolvedValue(alreadyOpen("w1"));
+    listAgentRecordsMock.mockResolvedValue([]);
+    createAgentTabMock.mockResolvedValue({ tabId: "w1:t2", paneId: "w1:p2" });
+    const host = createHerdrRuntime(pi).host;
+
+    const first = await host.hostAt(request);
+    const second = await host.hostAt(request);
+
+    expect(first).toMatchObject({ paneId: "w1:p1", paneCreated: false });
+    expect(second).toMatchObject({ paneId: "w1:p2", paneCreated: true });
+    expect(createAgentTabMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("cannot prove an unreadable workspace empty, so it opens a tab", async () => {
+    runHerdrMock.mockResolvedValue(alreadyOpen("w1"));
+    listAgentRecordsMock.mockRejectedValue(new Error("herdr unreachable"));
+    createAgentTabMock.mockResolvedValue({ tabId: "w1:t2", paneId: "w1:p2" });
+
+    await expect(
+      createHerdrRuntime(pi).host.hostAt(request),
+    ).resolves.toMatchObject({ paneId: "w1:p2", paneCreated: true });
+  });
+
+  it("opens a new tab when a racing open finds the checkout occupied", async () => {
+    // Another spawn adopted the checkout, and its agent is already registered.
+    runHerdrMock.mockResolvedValue(alreadyOpen("w1"));
+    listAgentRecordsMock.mockResolvedValue([agentIn("w1", "w1:p1")]);
     createAgentTabMock.mockResolvedValue({ tabId: "w1:t2", paneId: "w1:p2" });
 
     await expect(
@@ -569,14 +630,7 @@ describe("createHerdrRuntime host.hostAt on an already-open checkout", () => {
   });
 
   it("refuses a racing open whose branch does not match", async () => {
-    listWorktreesMock.mockResolvedValue([]);
-    runHerdrMock.mockResolvedValue({
-      already_open: true,
-      worktree: { path: "/wt", branch: "other-branch" },
-      workspace: { workspace_id: "w1" },
-      tab: { tab_id: "w1:t1" },
-      root_pane: { pane_id: "w1:p1" },
-    });
+    runHerdrMock.mockResolvedValue(alreadyOpen("w1", "other-branch"));
 
     await expect(createHerdrRuntime(pi).host.hostAt(request)).rejects.toThrow(
       /already open, but not as "cow-fix-01234567"/,
@@ -611,9 +665,8 @@ describe("createHerdrRuntime host agent spots", () => {
   });
 
   it("reads a bare name as spot 1, so the second agent gets 2", async () => {
-    listWorktreesMock.mockResolvedValue([
-      { path: "/wt", branch: "cow-fix-01234567", openWorkspaceId: "w1" },
-    ]);
+    runHerdrMock.mockResolvedValue(alreadyOpen("w1"));
+    listAgentRecordsMock.mockResolvedValue([agentIn("w1", "w1:p1")]);
     createAgentTabMock.mockResolvedValue({ tabId: "w1:t2", paneId: "w1:p2" });
     // The agent running there was named before spots existed.
     getAgentInfoMock.mockImplementation(async (_pi: unknown, target: string) =>
@@ -628,9 +681,8 @@ describe("createHerdrRuntime host agent spots", () => {
   });
 
   it("takes spot 2 for the second agent, so the first keeps its name", async () => {
-    listWorktreesMock.mockResolvedValue([
-      { path: "/wt", branch: "cow-fix-01234567", openWorkspaceId: "w1" },
-    ]);
+    runHerdrMock.mockResolvedValue(alreadyOpen("w1"));
+    listAgentRecordsMock.mockResolvedValue([agentIn("w1", "w1:p1")]);
     createAgentTabMock.mockResolvedValue({ tabId: "w1:t2", paneId: "w1:p2" });
     getAgentInfoMock.mockImplementation(async (_pi: unknown, target: string) =>
       target === "cow-fix-01234567-1"
@@ -644,9 +696,8 @@ describe("createHerdrRuntime host agent spots", () => {
   });
 
   it("refuses a checkout whose spots 1 through max are all taken", async () => {
-    listWorktreesMock.mockResolvedValue([
-      { path: "/wt", branch: "cow-fix-01234567", openWorkspaceId: "w1" },
-    ]);
+    runHerdrMock.mockResolvedValue(alreadyOpen("w1"));
+    listAgentRecordsMock.mockResolvedValue([agentIn("w1", "w1:p1")]);
     createAgentTabMock.mockResolvedValue({ tabId: "w1:t2", paneId: "w1:p2" });
     getAgentInfoMock.mockResolvedValue({ state: "working" });
 

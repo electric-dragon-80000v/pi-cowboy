@@ -299,14 +299,18 @@ function buildDeps(tree: TreeState): MockedDeps {
   else if (tree === "unverifiable")
     isWorktreeDirty.mockResolvedValue(undefined);
   else isWorktreeDirty.mockResolvedValue(true);
+  // Herdr's own worktree removal deletes the checkout, so a released
+  // association leaves nothing on disk for the git plane.
+  let spaceReleased = false;
   return {
     isWorktreeDirty,
-    removeSpaceAssociation: vi
-      .fn<RemoveSpaceAssociation>()
-      .mockResolvedValue(true),
+    removeSpaceAssociation: vi.fn<RemoveSpaceAssociation>(async () => {
+      spaceReleased = true;
+      return true;
+    }),
     deleteBranch: vi.fn<DeleteBranch>().mockResolvedValue({ kind: "deleted" }),
     closeRunPlacement: vi.fn<CloseRunPlacement>().mockResolvedValue(undefined),
-    worktreeExists: vi.fn().mockResolvedValue(true),
+    worktreeExists: vi.fn(async () => !spaceReleased),
     removeGitWorktree: vi.fn().mockResolvedValue(true),
     teardownEnvironment: vi
       .fn<TeardownEnvironment>()
@@ -697,7 +701,7 @@ describe("removeWorktree", () => {
     expect(outcome).toEqual({
       kind: "removal-failed",
       path: WT_PATH,
-      detail: "herdr did not confirm the worktree removal",
+      detail: "herdr did not release the worktree's workspace",
     });
   });
 
@@ -840,7 +844,7 @@ describe("removeWorktree", () => {
     ).resolves.toEqual({
       kind: "removal-failed",
       path: WT_PATH,
-      detail: "herdr did not confirm the worktree removal",
+      detail: "herdr did not release the worktree's workspace",
     });
     expect(deps.deleteBranch).not.toHaveBeenCalled();
   });
@@ -1340,7 +1344,7 @@ describe("cleanup — a recovered run", () => {
     expect(report.worktree).toEqual({
       kind: "removal-failed",
       path: WT_PATH,
-      detail: "herdr did not confirm the worktree removal",
+      detail: "herdr did not release the worktree's workspace",
     });
     expect(report.branch).toEqual({ kind: "not-applicable" });
   });
@@ -1881,7 +1885,7 @@ describe("cleanup — the settled-teardown matrix", () => {
         worktree: {
           kind: "removal-failed",
           path: WT_PATH,
-          detail: "herdr did not confirm the worktree removal",
+          detail: "herdr did not release the worktree's workspace",
         },
         branch: { kind: "not-applicable" },
       },
@@ -2247,7 +2251,7 @@ describe("AgentManager.cleanup — adapter wiring", () => {
     expect(retentionOf(ID)).toEqual({
       kind: "unverifiable",
       detail:
-        "the removal was not confirmed (herdr did not confirm the worktree removal)",
+        "the removal was not confirmed (herdr did not release the worktree's workspace)",
     });
   });
 

@@ -40,6 +40,12 @@ export class HerdrError extends Error {
  */
 const PANE_GONE_CODES: readonly string[] = ["pane_not_found"];
 const TAB_GONE_CODES: readonly string[] = ["tab_not_found"];
+/**
+ * A workspace lives only as long as it has a pane, so closing its last pane
+ * takes the workspace with it. The workspace an address names is then already
+ * released rather than unremovable.
+ */
+const WORKSPACE_GONE_CODES: readonly string[] = ["workspace_not_found"];
 const AGENT_GONE_CODES: readonly string[] = [
   "agent_not_found",
   "agent_name_not_found",
@@ -60,6 +66,15 @@ export function isTabGoneError(err: unknown): err is HerdrError {
     err instanceof HerdrError &&
     err.code !== undefined &&
     TAB_GONE_CODES.includes(err.code)
+  );
+}
+
+/** True when herdr reported that the workspace does not exist (its last pane closed with it). */
+export function isWorkspaceGoneError(err: unknown): err is HerdrError {
+  return (
+    err instanceof HerdrError &&
+    err.code !== undefined &&
+    WORKSPACE_GONE_CODES.includes(err.code)
   );
 }
 
