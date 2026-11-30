@@ -241,6 +241,10 @@ export function launcherScript(spec: PaneLauncherSpec): string {
  * enables tracing and replaces the shell's positional parameters instead of
  * failing. A shell that understands neither (nu, older fish) fails the probe
  * loudly instead of launching an unshadowed binary.
+ *
+ * The probe is the whole proof, so it also proves what the install cannot fix:
+ * a function or alias of the command's name outranks `PATH`, and the probe
+ * then never answers.
  */
 export function installCommand(spec: PaneLauncherSpec): string {
   const dir = singleQuoteShellWord(path.dirname(spec.file));
@@ -289,8 +293,14 @@ export async function installPaneLauncher(
     }
     if (attempt < INSTALL_MAX_ATTEMPTS) await sleep(INSTALL_RETRY_DELAY_MS);
   }
+  // A function or alias of the same name outranks `PATH` in every shell this
+  // installs into, and nothing portably asks an interactive shell what a name
+  // resolves to (fish's `command -v` answers with the PATH binary regardless),
+  // so a shadowed wrapper can only be named as a possibility, never detected.
   throw new Error(
-    `failed to prepare pane ${paneId}: the ${spec.commandName} launcher never landed`,
+    `failed to prepare pane ${paneId}: the ${spec.commandName} launcher never landed` +
+      ` — if the pane's shell defines ${spec.commandName} as a function or alias,` +
+      ` it shadows the staged wrapper, because a shell resolves those before PATH`,
   );
 }
 
