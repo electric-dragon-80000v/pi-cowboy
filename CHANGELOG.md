@@ -1,3 +1,10 @@
+## [0.45.3](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.45.2...v0.45.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* satisfy no-useless-void rule for discarded menu sessions ([895929f](https://github.com/electric-dragon-80000v/pi-cowboy/commit/895929f6cb41e74ca43b26e15b265eb721f8a592))
+
 ## [0.45.2](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.45.1...v0.45.2) (2026-11-30)
 
 
