@@ -1,3 +1,10 @@
+## [0.45.2](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.45.1...v0.45.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* reconcile reports written while pi was closed ([d670695](https://github.com/electric-dragon-80000v/pi-cowboy/commit/d670695e394f206a2fdad61375b5e8cb61442efa))
+
 ## [0.45.1](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.45.0...v0.45.1) (2026-11-30)
 
 
