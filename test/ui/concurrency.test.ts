@@ -239,9 +239,8 @@ describe("Concurrency Settings — structure", () => {
   });
 
   it("tags a per-provider limit that comes from the session layer", () => {
-    const session = openConcurrency();
+    void openConcurrency();
     memory.store.mutate.concurrency.setProvider("anthropic", 5, "session");
-    void session;
 
     const rebuilt = openConcurrency();
     rebuilt.open("Per-provider limits");
@@ -821,9 +820,8 @@ describe("Concurrency Settings — the harness level", () => {
   });
 
   it("tags a per-harness limit that comes from the session layer", () => {
-    const session = openConcurrency();
+    void openConcurrency();
     memory.store.mutate.concurrency.setHarness("opencode", 5, "session");
-    void session;
 
     const rebuilt = openConcurrency();
     rebuilt.open("Per-harness limits");
@@ -944,9 +942,8 @@ describe("Concurrency Settings — slot pluralization", () => {
   });
 
   it("keeps the layer tag on the singular form", () => {
-    const session = openConcurrency();
+    void openConcurrency();
     memory.store.mutate.concurrency.setHarness("opencode", 1, "session");
-    void session;
 
     const rebuilt = openConcurrency();
     rebuilt.open("Per-harness limits");
