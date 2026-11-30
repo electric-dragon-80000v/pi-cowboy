@@ -16,12 +16,12 @@ import {
   registerAgents,
   setAgentScanDirs,
   scanAndMerge,
-} from "./agents/agent-types.js";
+} from "./templates/agents/agent-types.js";
 import {
   registerOrchestrators,
   setOrchestratorScanDirs,
   scanAndMergeOrchestrators,
-} from "./orchestrators/orchestrator-types.js";
+} from "./templates/orchestrators/orchestrator-types.js";
 import {
   AgentManager,
   createAgentManagerTransport,
@@ -98,15 +98,20 @@ async function scanAndRegisterAgents(ctx: ExtensionContext): Promise<void> {
 
   const disableDefaults = getStore().agent.disableDefaultAgents;
 
-  const merged = await scanAndMerge({
+  const scanned = await scanAndMerge({
     disableDefaultAgents: disableDefaults,
     // The sink makes skipped malformed files visible.
     notify: (message, kind) => {
       ctx.ui.notify(message, kind);
     },
+    // A registered name, or a template file used when that name registers nothing.
+    configured: getStore().agent.defaultAgentType,
   });
 
-  registerAgents(merged, { disableDefaultAgents: disableDefaults });
+  registerAgents(scanned.merged, {
+    disableDefaultAgents: disableDefaults,
+    fallback: scanned.fallback,
+  });
 }
 
 async function scanAndRegisterOrchestrators(
@@ -129,14 +134,16 @@ async function scanAndRegisterOrchestrators(
     sharedOrchestratorDir,
   );
 
-  const merged = await scanAndMergeOrchestrators({
+  const scanned = await scanAndMergeOrchestrators({
     // The sink makes skipped malformed files visible.
     notify: (message, kind) => {
       ctx.ui.notify(message, kind);
     },
+    // A registered name, or a template file used when that name registers nothing.
+    configured: getStore().agent.defaultOrchestrator,
   });
 
-  registerOrchestrators(merged);
+  registerOrchestrators(scanned.merged, { fallback: scanned.fallback });
 }
 
 /**

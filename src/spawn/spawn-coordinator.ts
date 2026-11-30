@@ -19,7 +19,7 @@ import {
   buildAgentDetails,
   formatResultContent,
   settledHeadline,
-} from "../orchestrators/protocol.js";
+} from "../agents/protocol.js";
 import {
   type AdmissionResult,
   type TaskRegistry,

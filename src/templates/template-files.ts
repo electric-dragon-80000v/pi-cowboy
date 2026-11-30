@@ -15,6 +15,11 @@ import { z } from "zod";
 /** Warning sink for unloadable template files. */
 export type TemplateNotify = (message: string, kind: "warning") => void;
 
+/** One template file's read: an addressable template, or why it cannot be used. */
+export type TemplateFileRead<T> =
+  | { readonly kind: "loaded"; readonly template: T }
+  | { readonly kind: "refused"; readonly reason: string };
+
 const TEMPLATE_FILE_EXTENSION = ".toml";
 
 /** Read TOML into an untrusted value for the caller's Zod schema to narrow. A leading byte-order mark is stripped — an editor artefact, not TOML syntax. */
@@ -54,6 +59,48 @@ export function describeParseError(err: unknown): string {
   }
   const message = err instanceof Error ? err.message : String(err);
   return message.replace(/\s+/g, " ").trim();
+}
+
+// --- readNamedTemplateFile ---
+
+/**
+ * Read one template file under the discovery rules: an unreadable, unparsable,
+ * or nameless file is refused with the reason its caller reports, and a loaded
+ * one carries the name it declared, so it can be addressed.
+ */
+export async function readNamedTemplateFile<T extends { name?: string }>(
+  file: string,
+  kind: string,
+  parse: (content: string) => T,
+): Promise<TemplateFileRead<T & { readonly name: string }>> {
+  let content: string;
+  try {
+    content = await fs.promises.readFile(file, "utf-8");
+  } catch (err) {
+    return {
+      kind: "refused",
+      reason: `could not be read: ${describeParseError(err)}`,
+    };
+  }
+
+  let template: T;
+  try {
+    template = parse(content);
+  } catch (err) {
+    return {
+      kind: "refused",
+      reason: `is not a valid ${kind} template: ${describeParseError(err)}`,
+    };
+  }
+
+  const { name } = template;
+  if (!name) {
+    return {
+      kind: "refused",
+      reason: "declares no name, so it cannot be addressed",
+    };
+  }
+  return { kind: "loaded", template: { ...template, name } };
 }
 
 // --- scanTemplateFilesInDir ---

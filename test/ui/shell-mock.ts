@@ -28,10 +28,12 @@ function emptyTemplates(): SessionTemplates {
   return {
     agents: {
       agents: new Map(),
+      fallback: new Map(),
       scanDirs: { user: "", project: "", shared: "" },
     },
     orchestrators: {
       orchestrators: new Map(),
+      fallback: new Map(),
       scanDirs: { user: "", project: "", shared: "" },
     },
   };

@@ -17,7 +17,7 @@ import {
 } from "../src/agents/subagent-session.js";
 import type { SubagentLaunchPlan } from "../src/agents/agent-runner.js";
 import { parseHandoverMarker } from "../src/agents/handover.js";
-import { formatResultContent } from "../src/orchestrators/protocol.js";
+import { formatResultContent } from "../src/agents/protocol.js";
 import type {
   AgentHost,
   AgentHostRef,

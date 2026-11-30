@@ -78,8 +78,10 @@ vi.mock("../src/spawn/herdr-launcher.js", async (importOriginal) => ({
   createWorktreeCheckout: createWorktreeCheckoutMock,
 }));
 
-vi.mock("../src/agents/agent-types.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/agents/agent-types.js")>()),
+vi.mock("../src/templates/agents/agent-types.js", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../src/templates/agents/agent-types.js")
+  >()),
   resolveTypeOrDiscover: resolveTypeOrDiscoverMock,
   getAgentConfig: getAgentConfigMock,
 }));

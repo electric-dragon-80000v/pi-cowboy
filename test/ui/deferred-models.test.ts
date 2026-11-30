@@ -10,7 +10,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { registerAgents } from "../../src/agents/agent-types.js";
+import { registerAgents } from "../../src/templates/agents/agent-types.js";
 import type { ModelEntry, ModelList } from "../../src/agents/harness.js";
 import type { HarnessModelOptions } from "../../src/agents/harness/harness-registry.js";
 import { probed } from "../../src/availability.js";

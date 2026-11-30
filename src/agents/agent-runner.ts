@@ -30,6 +30,11 @@ import {
   buildWorktreeBranchSection,
 } from "../prompt/subagent-system-prompt.js";
 import {
+  getAgentConfig,
+  getConfig,
+  type ResolvedAgentConfig,
+} from "../templates/agents/agent-types.js";
+import {
   reservedEnvVarsOf,
   RESERVED_ENV_VARS_BY_FAMILY,
   type AnyHarnessId,
@@ -53,11 +58,6 @@ import {
   type EnvProblem,
 } from "./harness/env-overrides.js";
 import type { AgentConfig, SubagentType } from "./types.js";
-import {
-  getAgentConfig,
-  getConfig,
-  type ResolvedAgentConfig,
-} from "./agent-types.js";
 import { ensureResultDir, writeResultFile } from "./result-file-permissions.js";
 
 // Re-exported for consumers importing it from this module.

@@ -10,10 +10,10 @@
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { COWBOY_TOOLS, CONSTRAINED_SAMPLING } from "../cowboy-tools.js";
-import { formatActiveAgents } from "../orchestrators/protocol.js";
 import { getManager } from "../shell.js";
 import { lifecycleStatus } from "../types.js";
 import { errorMessage } from "../utils.js";
+import { formatActiveAgents } from "./protocol.js";
 import type { SteerOutcome } from "./subagent-session.js";
 import {
   SteerBatchSchema,

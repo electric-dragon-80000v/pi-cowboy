@@ -6,7 +6,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { registerAgents } from "../src/agents/agent-types.js";
+import { registerAgents } from "../src/templates/agents/agent-types.js";
 import {
   buildLaunchPlan,
   type SubagentLaunchPlan,
@@ -29,7 +29,7 @@ import {
 } from "../src/config/config-store.js";
 import type { LoadedConfig } from "../src/config/config-io.js";
 import { subagentEnvFileFor, subagentResultDir } from "../src/paths.js";
-import { buildOrchestrationGuidance } from "../src/orchestrators/briefing-section.js";
+import { buildOrchestrationGuidance } from "../src/templates/orchestrators/briefing-section.js";
 import { resolveHarnessType } from "../src/agents/spawn-defaults.js";
 import {
   createSessionTemplates,

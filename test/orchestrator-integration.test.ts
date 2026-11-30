@@ -13,15 +13,15 @@ import * as path from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentSpawn } from "../src/types.js";
-import { DEFAULT_ORCHESTRATORS } from "../src/orchestrators/default-orchestrators.js";
+import { DEFAULT_ORCHESTRATORS } from "../src/templates/orchestrators/default-orchestrators.js";
 import {
   registerOrchestrators,
   getAvailableOrchestrators,
-} from "../src/orchestrators/orchestrator-types.js";
-import type { OrchestratorConfig } from "../src/orchestrators/types.js";
+} from "../src/templates/orchestrators/orchestrator-types.js";
+import type { OrchestratorConfig } from "../src/templates/orchestrators/types.js";
 
 import { executeAgentTool } from "../src/agents/tool-execution.js";
-import { formatResultContent } from "../src/orchestrators/protocol.js";
+import { formatResultContent } from "../src/agents/protocol.js";
 
 const {
   resolveMainCheckoutMock,
@@ -65,8 +65,10 @@ vi.mock("../src/spawn/herdr-launcher.js", async (importOriginal) => ({
   createWorktreeCheckout: createWorktreeCheckoutMock,
 }));
 
-vi.mock("../src/agents/agent-types.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/agents/agent-types.js")>()),
+vi.mock("../src/templates/agents/agent-types.js", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../src/templates/agents/agent-types.js")
+  >()),
   resolveTypeOrDiscover: resolveTypeOrDiscoverMock,
   getAgentConfig: getAgentConfigMock,
 }));

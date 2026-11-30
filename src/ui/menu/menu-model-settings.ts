@@ -18,7 +18,10 @@ import {
   type SettingItem,
 } from "@earendil-works/pi-tui";
 import { ThinkingLevelSchema, type ThinkingLevel } from "../../types.js";
-import { getAgentConfig, getAllTypes } from "../../agents/agent-types.js";
+import {
+  getAgentConfig,
+  getAllTypes,
+} from "../../templates/agents/agent-types.js";
 import { resolveHarnessType } from "../../agents/spawn-defaults.js";
 import {
   modelKeysOf,

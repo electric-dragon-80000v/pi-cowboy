@@ -16,7 +16,7 @@
 
 import * as path from "node:path";
 import { z } from "zod";
-import type { OrchestratorConfig } from "../orchestrators/types.js";
+import type { OrchestratorConfig } from "../templates/orchestrators/types.js";
 import type {
   AgentLifecycleState,
   AgentSpawn,

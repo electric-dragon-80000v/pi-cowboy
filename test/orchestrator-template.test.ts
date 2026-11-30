@@ -6,8 +6,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { parseOrchestratorFile } from "../src/orchestrators/orchestrator-discovery.js";
-import { OrchestratorTemplateSchema } from "../src/orchestrators/orchestrator-template.js";
+import { parseOrchestratorFile } from "../src/templates/orchestrators/orchestrator-discovery.js";
+import { OrchestratorTemplateSchema } from "../src/templates/orchestrators/orchestrator-template.js";
 import { describeParseError } from "../src/templates/template-files.js";
 
 /** Run a parse that must fail; return its collapsed one-line message. */

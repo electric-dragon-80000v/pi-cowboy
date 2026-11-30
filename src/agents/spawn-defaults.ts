@@ -13,11 +13,13 @@
  *   config setting, then narrowed to the harnesses this machine can launch.
  *
  * A configured value that no longer resolves degrades to the built-in
- * fallback instead of failing the spawn. Only an explicit `harness_type`
- * refuses: it names a harness the caller chose, so the config path's pi
- * fallback stays out of it.
+ * fallback instead of failing the spawn, and the fallback is reported through
+ * the caller's notify sink. Only an explicit `harness_type` refuses: it names a
+ * harness the caller chose, so the config path's pi fallback stays out of it.
  */
 
+import { configuredDefault } from "../templates/configured-template.js";
+import type { TemplateNotify } from "../templates/template-files.js";
 import { DEFAULT_AGENT_TYPE, DEFAULT_ORCHESTRATOR_NAME } from "../types.js";
 import { isAvailable, selectable } from "../availability.js";
 import {
@@ -25,52 +27,80 @@ import {
   getHarnessRegistry,
   getStore,
 } from "../shell.js";
-import { DEFAULT_ORCHESTRATORS } from "../orchestrators/default-orchestrators.js";
-import { resolveOrchestrator } from "../orchestrators/orchestrator-types.js";
-import type { OrchestratorConfig } from "../orchestrators/types.js";
+import { DEFAULT_ORCHESTRATORS } from "../templates/orchestrators/default-orchestrators.js";
+import {
+  resolveOrchestrator,
+  resolveOrchestratorKey,
+} from "../templates/orchestrators/orchestrator-types.js";
+import type { OrchestratorConfig } from "../templates/orchestrators/types.js";
 import type { WorktreeCheckoutType } from "../spawn/worktree-policy.js";
+import {
+  getAgentConfig,
+  resolveType,
+} from "../templates/agents/agent-types.js";
 import type { AnyHarnessId } from "./harness.js";
-import { getAgentConfig, resolveType } from "./agent-types.js";
 
-/** Unset/blank configured string. `""` is the only blank form the store writes. */
-function configuredString(value: unknown): string | undefined {
-  return typeof value === "string" && value !== "" ? value : undefined;
+/** A configured string trimmed; undefined when unset, blank, or not a string. */
+function configuredValue(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed === "" ? undefined : trimmed;
 }
 
-/** Configured `defaultAgentType` → built-in fallback. Returns the canonical registered key. */
-export function resolveDefaultAgentType(): string {
-  const configured = configuredString(getStore().agent.defaultAgentType);
-  if (configured === undefined) return DEFAULT_AGENT_TYPE;
-  const resolution = resolveType(configured);
-  return resolution.kind === "resolved" ? resolution.key : DEFAULT_AGENT_TYPE;
+/** Configured `defaultAgentType` → built-in fallback. Returns the canonical registered key, and reports the value it could not resolve. */
+export function resolveDefaultAgentType(notify?: TemplateNotify): string {
+  return configuredDefault({
+    configured: configuredValue(getStore().agent.defaultAgentType),
+    resolve: (value) => {
+      const resolution = resolveType(value);
+      return resolution.kind === "resolved" ? resolution.key : undefined;
+    },
+    fallback: DEFAULT_AGENT_TYPE,
+    label: "agent type",
+    fallbackName: DEFAULT_AGENT_TYPE,
+    notify,
+  });
 }
 
-/** Configured `defaultOrchestrator` → built-in `default`, returned as written. */
+/**
+ * The `defaultOrchestrator` key in force: a registered canonical name, the
+ * setting's own value when it named a configured file, or the built-in `default`.
+ */
 export function resolveDefaultOrchestratorName(): string {
-  const configured = configuredString(getStore().agent.defaultOrchestrator);
+  const configured = configuredValue(getStore().agent.defaultOrchestrator);
   if (configured === undefined) return DEFAULT_ORCHESTRATOR_NAME;
-  if (configured === DEFAULT_ORCHESTRATOR_NAME) return configured;
-  return resolveOrchestrator(configured)
-    ? configured
-    : DEFAULT_ORCHESTRATOR_NAME;
+  return resolveOrchestratorKey(configured) ?? DEFAULT_ORCHESTRATOR_NAME;
 }
 
 /** Explicit non-empty `agent_type` wins verbatim; anything else falls back to the configured default. Shared with the `tool_call` listener so both halves see the same type. */
-export function resolveAgentTypeParam(raw: unknown): string {
+export function resolveAgentTypeParam(
+  raw: unknown,
+  notify?: TemplateNotify,
+): string {
   return typeof raw === "string" && raw !== ""
     ? raw
-    : resolveDefaultAgentType();
+    : resolveDefaultAgentType(notify);
 }
 
-/** Configured default → code `default`. Pure registry lookup — call before any worktree resolution. Returns the canonical config. */
-export function resolveDefaultOrchestrator(): OrchestratorConfig {
-  const requested = resolveDefaultOrchestratorName();
-  const resolved =
-    resolveOrchestrator(requested) ??
-    (requested === DEFAULT_ORCHESTRATOR_NAME
-      ? DEFAULT_ORCHESTRATORS[DEFAULT_ORCHESTRATOR_NAME]
-      : undefined);
-  return resolved ?? DEFAULT_ORCHESTRATORS[DEFAULT_ORCHESTRATOR_NAME];
+/**
+ * Configured default → its own config, else the code `default`. Pure registry
+ * lookup — call before any worktree resolution. A selected value that resolves
+ * nothing is reported as it falls back, so no spawn changes template silently.
+ */
+export function resolveDefaultOrchestrator(
+  notify?: TemplateNotify,
+): OrchestratorConfig {
+  const fallback =
+    resolveOrchestrator(DEFAULT_ORCHESTRATOR_NAME) ??
+    DEFAULT_ORCHESTRATORS[DEFAULT_ORCHESTRATOR_NAME];
+  return configuredDefault({
+    configured: configuredValue(getStore().agent.defaultOrchestrator),
+    resolve: resolveOrchestrator,
+    fallback,
+    label: "orchestrator",
+    fallbackName: fallback.name,
+    notify,
+  });
 }
 
 /** Whether a dirty parent's WIP starts in this agent's worktree: the agent template's key wins over the config setting, read at call time like the other spawn defaults. */

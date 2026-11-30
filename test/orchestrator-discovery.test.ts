@@ -9,13 +9,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  mergeOrchestrators,
+  overlayOrchestrators,
   parseOrchestratorFile,
+  readOrchestratorFile,
   scanOrchestratorFilesInDir,
-} from "../src/orchestrators/orchestrator-discovery.js";
-import { DEFAULT_ORCHESTRATORS } from "../src/orchestrators/default-orchestrators.js";
+} from "../src/templates/orchestrators/orchestrator-discovery.js";
+import { memoryLayer } from "../src/templates/layers.js";
+import { DEFAULT_ORCHESTRATORS } from "../src/templates/orchestrators/default-orchestrators.js";
 import { describeParseError } from "../src/templates/template-files.js";
-import type { OrchestratorConfig } from "../src/orchestrators/types.js";
 
 const BASE = DEFAULT_ORCHESTRATORS.default;
 
@@ -196,24 +197,17 @@ describe("scanOrchestratorFilesInDir", () => {
   });
 });
 
-describe("mergeOrchestrators", () => {
-  const defaults = new Map<string, OrchestratorConfig>(
-    Object.entries(DEFAULT_ORCHESTRATORS),
-  );
-
-  it("merges cues per event over the code default", () => {
-    const merged = mergeOrchestrators(
-      defaults,
-      [
+describe("overlayOrchestrators", () => {
+  it("merges cues per event over the code default", async () => {
+    const merged = await overlayOrchestrators(DEFAULT_ORCHESTRATORS, [
+      memoryLayer([
         {
           name: "default",
           display_name: "Base",
           cues: { settled: "settled: {{result}}" },
         },
-      ],
-      [],
-      [],
-    );
+      ]),
+    ]);
 
     const config = merged.get("default")!;
     expect(config.cues).toEqual({
@@ -224,19 +218,16 @@ describe("mergeOrchestrators", () => {
     expect(config.displayName).toBe("Base");
   });
 
-  it("seeds a new name from the code default template", () => {
-    const merged = mergeOrchestrators(
-      defaults,
-      [
+  it("seeds a new name from the code default template", async () => {
+    const merged = await overlayOrchestrators(DEFAULT_ORCHESTRATORS, [
+      memoryLayer([
         {
           name: "two-phase",
           cues: { spawned: "one {{agent_id}}" },
           guidance: "",
         },
-      ],
-      [],
-      [],
-    );
+      ]),
+    ]);
 
     const config = merged.get("two-phase")!;
     expect(config.name).toBe("two-phase");
@@ -245,10 +236,9 @@ describe("mergeOrchestrators", () => {
     expect(config.cues.settled).toBe(BASE.cues.settled);
   });
 
-  it("inherits the base guidance when a file omits it, and replaces it when set", () => {
-    const merged = mergeOrchestrators(
-      defaults,
-      [
+  it("inherits the base guidance when a file omits it, and replaces it when set", async () => {
+    const merged = await overlayOrchestrators(DEFAULT_ORCHESTRATORS, [
+      memoryLayer([
         {
           name: "quiet",
           cues: { spawned: "one {{agent_id}}" },
@@ -257,10 +247,8 @@ describe("mergeOrchestrators", () => {
           name: "loud",
           guidance: "Review the diff before committing.",
         },
-      ],
-      [],
-      [],
-    );
+      ]),
+    ]);
 
     expect(merged.get("quiet")!.guidance).toBe(BASE.guidance);
     expect(merged.get("loud")!.guidance).toBe(
@@ -268,31 +256,30 @@ describe("mergeOrchestrators", () => {
     );
   });
 
-  it("applies precedence user < shared < project, field by field", () => {
-    const merged = mergeOrchestrators(
-      defaults,
-      [
+  it("applies precedence user < shared < project, field by field", async () => {
+    const merged = await overlayOrchestrators(DEFAULT_ORCHESTRATORS, [
+      memoryLayer([
         {
           name: "default",
           guidance: "user guidance",
           cues: { spawned: "user spawned" },
         },
-      ],
-      [
+      ]),
+      memoryLayer([
         {
           name: "default",
           display_name: "shared",
           cues: { queued: "shared queued" },
         },
-      ],
-      [
+      ]),
+      memoryLayer([
         {
           name: "default",
           guidance: "project guidance",
           cues: { spawned: "project spawned" },
         },
-      ],
-    );
+      ]),
+    ]);
 
     const config = merged.get("default")!;
     expect(config.guidance).toBe("project guidance");
@@ -304,37 +291,79 @@ describe("mergeOrchestrators", () => {
     });
   });
 
-  it("ignores entries without a name", () => {
-    const merged = mergeOrchestrators(
-      defaults,
-      [{ cues: { spawned: "x" } }],
-      [],
-      [],
-    );
+  it("ignores entries without a name", async () => {
+    const merged = await overlayOrchestrators(DEFAULT_ORCHESTRATORS, [
+      memoryLayer([{ cues: { spawned: "x" } }]),
+    ]);
 
     expect([...merged.keys()]).toEqual(["default"]);
   });
 
-  it("gives a new name its own name as the display name when display_name is omitted", () => {
-    const merged = mergeOrchestrators(
-      defaults,
-      [{ name: "two-phase", cues: { spawned: "one {{agent_id}}" } }],
-      [],
-      [],
-    );
+  it("gives a new name its own name as the display name when display_name is omitted", async () => {
+    const merged = await overlayOrchestrators(DEFAULT_ORCHESTRATORS, [
+      memoryLayer([
+        { name: "two-phase", cues: { spawned: "one {{agent_id}}" } },
+      ]),
+    ]);
 
     expect(merged.get("two-phase")!.displayName).toBe("two-phase");
   });
 
-  it("keeps a registered name's display name when a higher layer omits display_name", () => {
-    const merged = mergeOrchestrators(
-      defaults,
-      [],
-      [{ name: "review", display_name: "Code review" }],
-      [{ name: "review", guidance: "project guidance" }],
-    );
+  it("keeps a registered name's display name when a higher layer omits display_name", async () => {
+    const merged = await overlayOrchestrators(DEFAULT_ORCHESTRATORS, [
+      memoryLayer([{ name: "review", display_name: "Code review" }]),
+      memoryLayer([{ name: "review", guidance: "project guidance" }]),
+    ]);
 
     expect(merged.get("review")!.displayName).toBe("Code review");
     expect(merged.get("review")!.guidance).toBe("project guidance");
+  });
+});
+
+describe("readOrchestratorFile", () => {
+  const dirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function write(content: string): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-cowboy-orch-file-"));
+    dirs.push(dir);
+    const file = path.join(dir, "template.toml");
+    fs.writeFileSync(file, content);
+    return file;
+  }
+
+  it("loads a valid, named template", async () => {
+    const read = await readOrchestratorFile(
+      write('name = "pure"\n\n[cues]\nspawned = "go {{agent_id}}"\n'),
+    );
+
+    expect(read.kind).toBe("loaded");
+    if (read.kind !== "loaded") return;
+    expect(read.template.name).toBe("pure");
+  });
+
+  it("refuses a missing file", async () => {
+    const read = await readOrchestratorFile("/definitely/not/here.toml");
+
+    expect(read).toMatchObject({ kind: "refused" });
+  });
+
+  it("refuses a nameless template", async () => {
+    const read = await readOrchestratorFile(write('[cues]\nspawned = "go"\n'));
+
+    expect(read).toMatchObject({ kind: "refused" });
+  });
+
+  it("refuses a template its schema rejects", async () => {
+    const read = await readOrchestratorFile(
+      write('name = "bad"\n\n[cues]\nspawned = "{{unknown_variable}}"\n'),
+    );
+
+    expect(read).toMatchObject({ kind: "refused" });
   });
 });

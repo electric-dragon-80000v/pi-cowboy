@@ -3,7 +3,7 @@
  * delegation intent and wraps the dual payload as a `ToolResult`.
  *
  * - `executeAgentTool`: the cowboy_agent handler. Each call dispatches one or
- *   more spawns through the batch runner in `src/orchestrators/protocol.ts`;
+ *   more spawns through the batch runner in `src/agents/protocol.ts`;
  *   single-item runs with `run_in_background: false` block until the agent
  *   settles and return its inline result, every other shape returns a
  *   background acknowledgement.
@@ -24,11 +24,9 @@ import {
   readModelKey,
 } from "../models/model-request.js";
 import { getHarnessRegistry, getManager, getStore } from "../shell.js";
-import {
-  formatActiveAgents,
-  runDelegationBatch,
-} from "../orchestrators/protocol.js";
 import { DEV_MODE } from "../dev-mode.js";
+import { getAgentConfig } from "../templates/agents/agent-types.js";
+import { formatActiveAgents, runDelegationBatch } from "./protocol.js";
 import type {
   CowboyAgentParams,
   CowboyAgents,
@@ -37,7 +35,6 @@ import {
   StopBatchSchema,
   type StopBatchParams,
 } from "./schemas/stop-batch.schema.js";
-import { getAgentConfig } from "./agent-types.js";
 import {
   requestedHarnessId,
   resolveAgentTypeParam,

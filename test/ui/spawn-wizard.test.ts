@@ -8,12 +8,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { registerAgents } from "../../src/agents/agent-types.js";
+import { registerAgents } from "../../src/templates/agents/agent-types.js";
 import type { ModelEntry } from "../../src/agents/harness.js";
 import type { HarnessModelOptions } from "../../src/agents/harness/harness-registry.js";
-import { registerOrchestrators } from "../../src/orchestrators/orchestrator-types.js";
-import { DEFAULT_ORCHESTRATORS } from "../../src/orchestrators/default-orchestrators.js";
-import type { OrchestratorConfig } from "../../src/orchestrators/types.js";
+import { registerOrchestrators } from "../../src/templates/orchestrators/orchestrator-types.js";
+import { DEFAULT_ORCHESTRATORS } from "../../src/templates/orchestrators/default-orchestrators.js";
+import type { OrchestratorConfig } from "../../src/templates/orchestrators/types.js";
 import {
   SPAWN_ID_ALPHABET,
   SPAWN_ID_LENGTH,

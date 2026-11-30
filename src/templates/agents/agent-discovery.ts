@@ -9,21 +9,23 @@
 import {
   compactDefined,
   parseTemplateToml,
+  readNamedTemplateFile,
   scanTemplateFilesInDir,
+  type TemplateFileRead,
   type TemplateNotify,
   type TemplateRefusal,
   type TemplateScanWarning,
-} from "../templates/template-files.js";
-import { AgentTemplateSchema, type AgentTemplate } from "./agent-template.js";
-import type { HarnessFamily } from "./harness.js";
-import { mergeEnv } from "./harness/env-overrides.js";
+} from "../template-files.js";
+import type { HarnessFamily } from "../../agents/harness.js";
+import { mergeEnv } from "../../agents/harness/env-overrides.js";
 import type {
   AgentConfig,
   EnvByFamily,
   ModelsByFamily,
   ThinkingByFamily,
   ToolsByFamily,
-} from "./types.js";
+} from "../../agents/types.js";
+import { AgentTemplateSchema, type AgentTemplate } from "./agent-template.js";
 
 /** One parsed agent template. */
 export type AgentTemplateFile = AgentTemplate;
@@ -31,6 +33,18 @@ export type AgentTemplateFile = AgentTemplate;
 /** Shape failures throw; the scanner turns that into a one-line skip warning. */
 export function parseAgentFile(content: string): AgentTemplateFile {
   return AgentTemplateSchema.parse(parseTemplateToml(content));
+}
+
+// --- readAgentFile ---
+
+/** A template whose `name` the reader confirmed, so it can be addressed. */
+export type NamedAgentTemplate = AgentTemplateFile & { readonly name: string };
+
+/** One named file read by the discovery rules: a valid, named template or why it cannot be used. */
+export type AgentFileRead = TemplateFileRead<NamedAgentTemplate>;
+
+export async function readAgentFile(file: string): Promise<AgentFileRead> {
+  return readNamedTemplateFile(file, "agent", parseAgentFile);
 }
 
 const AGENT_SCAN_WARNING: TemplateScanWarning = {
@@ -207,6 +221,11 @@ function fromTemplate(template: AgentTemplateFile): Partial<AgentConfig> {
     systemPrompt: template.system_prompt,
   };
   return compactDefined(obj) as Partial<AgentConfig>;
+}
+
+/** One agent template as a config of its own, on the same base a new name starts from. */
+export function templateConfig(template: NamedAgentTemplate): AgentConfig {
+  return { ...BASE_DEFAULTS, ...fromTemplate(template) };
 }
 
 const BASE_DEFAULTS: AgentConfig = {

@@ -17,15 +17,15 @@ import {
 import { errorMessage, GIT_EXEC_TIMEOUT_MS } from "../utils.js";
 import { agentDir } from "../paths.js";
 import { customPromptPath } from "../config/config-io.js";
-import type { ResolvedAgentConfig } from "../agents/agent-types.js";
-import { DEFAULT_AGENTS } from "../agents/default-agents.js";
+import type { ResolvedAgentConfig } from "../templates/agents/agent-types.js";
+import { DEFAULT_AGENTS } from "../templates/agents/default-agents.js";
 import type {
   AgentConfig,
   SubagentType,
   SystemPromptMode,
 } from "../agents/types.js";
 import type { EnvInfo } from "../types.js";
-import { buildOrchestrationGuidance } from "../orchestrators/briefing-section.js";
+import { buildOrchestrationGuidance } from "../templates/orchestrators/briefing-section.js";
 import {
   buildAgentPrompt,
   type AgentPromptParts,

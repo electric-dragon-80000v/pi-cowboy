@@ -5,8 +5,8 @@
  * over it.
  */
 
-import { DEFAULT_ORCHESTRATORS } from "../../src/orchestrators/default-orchestrators.js";
-import type { OrchestratorConfig } from "../../src/orchestrators/types.js";
+import { DEFAULT_ORCHESTRATORS } from "../../src/templates/orchestrators/default-orchestrators.js";
+import type { OrchestratorConfig } from "../../src/templates/orchestrators/types.js";
 
 /** The built-in `default` template, name/cues/guidance and all. */
 export const TEST_ORCHESTRATION: OrchestratorConfig =

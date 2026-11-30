@@ -6,7 +6,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import type { ResolvedAgentConfig } from "../src/agents/agent-types.js";
+import type { ResolvedAgentConfig } from "../src/templates/agents/agent-types.js";
 import type { AgentConfig } from "../src/agents/types.js";
 import { EXTENSION_NAME } from "../src/paths.js";
 import {

@@ -25,7 +25,9 @@ settled = "Code review passed; the changes are ready to merge."
 
 Because directories are scanned at session start, a new template file appears in the picker on your next `pi` session. Once loaded, select it at `/cowboy` > `Orchestrator` or set `agent.defaultOrchestrator` in `config.json`.
 
-Every file must define a `name`. `pi-cowboy` skips any file that is missing `name`, contains invalid TOML, or fails cue validation, and prints a one-line warning.
+`agent.defaultOrchestrator` also accepts an absolute path to a `.toml` file (`~/` is expanded). A name always wins: the file is read only when the value names no orchestrator this session registered, so a project that defines its own template under that name still overrides it. A file loaded this way is registered under the value the setting holds — the key a spawn resolves — and is not offered in the picker: it is the configured value, not a discovery entry. The path is injected only when it names an existing file. When the value resolves nothing — an unknown name, a missing path, a relative path — the session reports `Selected orchestrator "…" could not be found. Falling back to default.` once, at start, as it loads the templates, and spawns use `default`. The Agents menu's `Orchestrator` row shows that value in force, so the row reads as what a spawn will use rather than as the missing selection. Because a path is machine-specific, it belongs in the global config only.
+
+Every file must define a `name`. `pi-cowboy` skips any file that is missing `name`, contains invalid TOML, or fails cue validation, and prints a one-line warning. A file named by `agent.defaultOrchestrator` is held to the same rules, and one it can read but not use is reported at startup with the reason instead of being skipped quietly.
 
 ## Merging across layers
 

@@ -7,10 +7,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   mergeAgents,
   parseAgentFile,
+  readAgentFile,
   scanAgentFilesInDir,
   type AgentTemplateFile,
-} from "../src/agents/agent-discovery.js";
-import { scanAndMerge, setAgentScanDirs } from "../src/agents/agent-types.js";
+} from "../src/templates/agents/agent-discovery.js";
+import {
+  scanAndMerge,
+  setAgentScanDirs,
+} from "../src/templates/agents/agent-types.js";
 import type { PluginHarness } from "../src/agents/harness.js";
 import { getHarnessRegistry, installSessionRegistries } from "../src/shell.js";
 import type { AgentConfig } from "../src/agents/types.js";
@@ -341,7 +345,10 @@ describe("scanAndMerge harness registration", () => {
     setAgentScanDirs(dir, "", "");
     const notify = vi.fn();
 
-    const merged = await scanAndMerge({ disableDefaultAgents: true, notify });
+    const { merged } = await scanAndMerge({
+      disableDefaultAgents: true,
+      notify,
+    });
 
     expect([...merged.keys()]).toEqual(["plugin-agent"]);
     expect(notify).toHaveBeenCalledTimes(1);
@@ -362,10 +369,64 @@ describe("scanAndMerge harness registration", () => {
     setAgentScanDirs(dir, "", "");
     const notify = vi.fn();
 
-    const merged = await scanAndMerge({ disableDefaultAgents: true, notify });
+    const { merged } = await scanAndMerge({
+      disableDefaultAgents: true,
+      notify,
+    });
 
     expect(merged.get("codex-agent")?.harnessType).toBe("codex");
     expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("readAgentFile", () => {
+  const dirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function write(content: string): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-cowboy-agent-read-"));
+    dirs.push(dir);
+    const file = path.join(dir, "agent.toml");
+    fs.writeFileSync(file, content);
+    return file;
+  }
+
+  it("loads a valid, named template", async () => {
+    const read = await readAgentFile(write('name = "pure"\n'));
+
+    expect(read.kind).toBe("loaded");
+    if (read.kind !== "loaded") return;
+    expect(read.template.name).toBe("pure");
+  });
+
+  it("refuses a nameless template, since nothing can address it", async () => {
+    const read = await readAgentFile(write('description = "no name"\n'));
+
+    expect(read).toEqual({
+      kind: "refused",
+      reason: "declares no name, so it cannot be addressed",
+    });
+  });
+
+  it("refuses invalid TOML with its one-line reason", async () => {
+    const read = await readAgentFile(write("name = "));
+
+    expect(read.kind).toBe("refused");
+    if (read.kind !== "refused") return;
+    expect(read.reason).toContain("is not a valid agent template");
+  });
+
+  it("refuses a missing file", async () => {
+    const read = await readAgentFile("/definitely/not/here.toml");
+
+    expect(read.kind).toBe("refused");
+    if (read.kind !== "refused") return;
+    expect(read.reason).toContain("could not be read");
   });
 });
 

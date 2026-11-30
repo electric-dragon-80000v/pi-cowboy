@@ -10,7 +10,7 @@ import {
   CowboyAgentWorktree,
   type CowboyAgentParams,
 } from "./agents/schemas/cowboy-agents.schema.js";
-import { getAvailableTypes } from "./agents/agent-types.js";
+import { getAvailableTypes } from "./templates/agents/agent-types.js";
 import { executeAgentTool, stopAgentTool } from "./agents/tool-execution.js";
 import { cleanupAgentTool } from "./agents/tool-cleanup.js";
 import { mergeBranchTool } from "./agents/tool-merge.js";

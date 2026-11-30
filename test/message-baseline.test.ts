@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentSpawn, WorktreeRetentionReason } from "../src/types.js";
 
 import { executeAgentTool } from "../src/agents/tool-execution.js";
-import { formatResultContent } from "../src/orchestrators/protocol.js";
+import { formatResultContent } from "../src/agents/protocol.js";
 import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
 
 const {
@@ -57,8 +57,10 @@ vi.mock("../src/spawn/herdr-launcher.js", async (importOriginal) => ({
 }));
 
 // Pin type resolution so the suite never touches the filesystem's agent directories.
-vi.mock("../src/agents/agent-types.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/agents/agent-types.js")>()),
+vi.mock("../src/templates/agents/agent-types.js", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../src/templates/agents/agent-types.js")
+  >()),
   resolveTypeOrDiscover: resolveTypeOrDiscoverMock,
   getAgentConfig: getAgentConfigMock,
 }));

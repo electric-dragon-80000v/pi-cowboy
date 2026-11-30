@@ -8,19 +8,28 @@
  * here through the shell getters.
  */
 
-import { EXTENSION_AGENTS_DIR } from "../paths.js";
+import { EXTENSION_AGENTS_DIR } from "../../paths.js";
+import {
+  configuredTemplateFallback,
+  resolveTemplateName,
+  type TemplateNameResolution,
+} from "../configured-template.js";
+import type { TemplateNotify } from "../template-files.js";
+import { DEFAULT_AGENT_TYPE } from "../../types.js";
 import {
   getHarnessRegistry,
   getSessionTemplates,
   type AgentTemplateRegistry,
-} from "../shell.js";
+} from "../../shell.js";
+import type { AgentConfig } from "../../agents/types.js";
 import {
+  readAgentFile,
   scanAgentFilesInDir,
   mergeAgents,
+  templateConfig,
   type AgentTemplateFile,
 } from "./agent-discovery.js";
 import { DEFAULT_AGENTS } from "./default-agents.js";
-import type { AgentConfig } from "./types.js";
 
 function registry(): AgentTemplateRegistry {
   return getSessionTemplates().agents;
@@ -28,10 +37,9 @@ function registry(): AgentTemplateRegistry {
 
 interface RegisterAgentsOptions {
   disableDefaultAgents?: boolean;
+  /** A configured template file's own entries, consulted only when no name answers. */
+  fallback?: ReadonlyMap<string, AgentConfig>;
 }
-
-/** Warning sink for unloadable agent files; injected so the scan layer stays shell-free. */
-type DiscoveryNotify = (message: string, kind: "warning") => void;
 
 /**
  * Why a template's `harness_type` is unusable this session: an id no harness
@@ -64,7 +72,9 @@ export function registerAgents(
     agents.set(name, config);
   }
 
-  registry().agents = agents;
+  const state = registry();
+  state.agents = agents;
+  state.fallback = new Map(options?.fallback ?? []);
 }
 
 export function setAgentScanDirs(
@@ -79,10 +89,19 @@ export function setAgentScanDirs(
   };
 }
 
+/** A session's scanned agents: the merged names, and the configured file's own. */
+export interface ScannedAgents {
+  readonly merged: Map<string, AgentConfig>;
+  /** Keyed by the configured value; empty when that value names a registered agent. */
+  readonly fallback: Map<string, AgentConfig>;
+}
+
 export async function scanAndMerge(options?: {
   disableDefaultAgents?: boolean;
-  notify?: DiscoveryNotify;
-}): Promise<Map<string, AgentConfig>> {
+  notify?: TemplateNotify;
+  /** `agent.defaultAgentType`: a name, or a template file used when that name registers nothing. */
+  configured?: string;
+}): Promise<ScannedAgents> {
   const disableDefaults = options?.disableDefaultAgents === true;
   const notify = options?.notify;
   const scanDirs = registry().scanDirs;
@@ -104,14 +123,38 @@ export async function scanAndMerge(options?: {
     : DEFAULT_AGENTS;
   // First override layer, so default < extension < user < shared < project.
   const withExtension = mergeAgents(defaults, extensionAgents, [], []);
-  return mergeAgents(withExtension, userAgents, sharedAgents, projectAgents);
+  const merged = mergeAgents(
+    withExtension,
+    userAgents,
+    sharedAgents,
+    projectAgents,
+  );
+  return {
+    merged,
+    fallback: await configuredTemplateFallback({
+      configured: options?.configured,
+      names: merged,
+      label: "agent type",
+      fileNoun: "agent",
+      fallbackName: DEFAULT_AGENT_TYPE,
+      read: readAgentFile,
+      // A template naming a harness this session never registered is skipped
+      // by the directory scan too, and for the same reason: a typo stays loud.
+      refuse: (template) => {
+        const refused = unregisteredHarness(template);
+        return refused === undefined ? undefined : `was skipped: ${refused}`;
+      },
+      config: templateConfig,
+      notify,
+    }),
+  };
 }
 /** Worktree agents follow the parent project's uniqueness rules. */
 export async function discoverNewAgents(
   worktreeDir?: string,
-  options?: { disableDefaultAgents?: boolean; notify?: DiscoveryNotify },
+  options?: { disableDefaultAgents?: boolean; notify?: TemplateNotify },
 ): Promise<number> {
-  const merged = await scanAndMerge(options);
+  const { merged } = await scanAndMerge(options);
   const { agents } = registry();
 
   let count = 0;
@@ -150,30 +193,23 @@ export async function discoverNewAgents(
  * Only registered names resolve (displayName is display-only). Hidden agents
  * still resolve by name.
  */
-type TypeResolution =
-  | { kind: "resolved"; key: string }
-  | { kind: "ambiguous"; candidates: string[] }
-  | { kind: "not-found" };
+type TypeResolution = TemplateNameResolution;
 
 export function resolveType(name: string): TypeResolution {
-  const { agents } = registry();
   if (!name) return { kind: "not-found" };
-  if (agents.has(name)) return { kind: "resolved", key: name };
-  const lower = name.toLowerCase();
-  const candidates: string[] = [];
-  for (const key of agents.keys()) {
-    if (key.toLowerCase() === lower) candidates.push(key);
-  }
-  if (candidates.length === 1) return { kind: "resolved", key: candidates[0] };
-  if (candidates.length > 1) return { kind: "ambiguous", candidates };
-  return { kind: "not-found" };
+  const { agents, fallback } = registry();
+  // Every registered name first: the configured file answers only when none does.
+  const registered = resolveTemplateName(agents, name);
+  return registered.kind === "not-found"
+    ? resolveTemplateName(fallback, name)
+    : registered;
 }
 
 /** Resolve a type, discovering from worktreeDir on miss. Trust/validation checks stay in the caller. */
 export async function resolveTypeOrDiscover(
   type: string,
   worktreeDir?: string,
-  notify?: DiscoveryNotify,
+  notify?: TemplateNotify,
 ): Promise<TypeResolution> {
   let resolution = resolveType(type);
   if (resolution.kind === "not-found") {
@@ -185,9 +221,9 @@ export async function resolveTypeOrDiscover(
 
 export function getAgentConfig(name: string): AgentConfig | undefined {
   const resolution = resolveType(name);
-  return resolution.kind === "resolved"
-    ? registry().agents.get(resolution.key)
-    : undefined;
+  if (resolution.kind !== "resolved") return undefined;
+  const { agents, fallback } = registry();
+  return agents.get(resolution.key) ?? fallback.get(resolution.key);
 }
 
 export function getAvailableTypes(): string[] {

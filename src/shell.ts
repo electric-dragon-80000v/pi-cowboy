@@ -15,7 +15,7 @@ import {
 import type { AgentManager } from "./agents/agent-manager.js";
 import type { ExecutionRuntime } from "./agents/agent-host.js";
 import type { AgentConfig } from "./agents/types.js";
-import type { OrchestratorConfig } from "./orchestrators/types.js";
+import type { OrchestratorConfig } from "./templates/orchestrators/types.js";
 import type { SpawnCoordinator } from "./spawn/spawn-coordinator.js";
 import { RepoLock } from "./spawn/repo-lock.js";
 import {
@@ -51,12 +51,16 @@ interface TemplateScanDirs {
 /** The agent templates a session registered, plus the dirs later discovery scans. */
 export interface AgentTemplateRegistry {
   agents: Map<string, AgentConfig>;
+  /** A configured template file's own entries, consulted only when no name answers. */
+  fallback: Map<string, AgentConfig>;
   scanDirs: TemplateScanDirs;
 }
 
 /** The orchestrator templates a session registered, plus the dirs discovery scans. */
 export interface OrchestratorTemplateRegistry {
   orchestrators: Map<string, OrchestratorConfig>;
+  /** A configured template file's own entries, consulted only when no name answers. */
+  fallback: Map<string, OrchestratorConfig>;
   scanDirs: TemplateScanDirs;
 }
 
@@ -71,8 +75,16 @@ const NO_SCAN_DIRS: TemplateScanDirs = { user: "", project: "", shared: "" };
 /** Empty registries — the state every session starts from. */
 export function createSessionTemplates(): SessionTemplates {
   return {
-    agents: { agents: new Map(), scanDirs: NO_SCAN_DIRS },
-    orchestrators: { orchestrators: new Map(), scanDirs: NO_SCAN_DIRS },
+    agents: {
+      agents: new Map(),
+      fallback: new Map(),
+      scanDirs: NO_SCAN_DIRS,
+    },
+    orchestrators: {
+      orchestrators: new Map(),
+      fallback: new Map(),
+      scanDirs: NO_SCAN_DIRS,
+    },
   };
 }
 

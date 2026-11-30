@@ -126,7 +126,9 @@ export function spawnWizardLevel(
             );
 
       const coordinator = getCoordinator();
-      const orchestration = resolveDefaultOrchestrator();
+      const orchestration = resolveDefaultOrchestrator((message, kind) => {
+        ctx.ui.notify(message, kind);
+      });
       try {
         await coordinator.spawn(session, {
           spawnId,

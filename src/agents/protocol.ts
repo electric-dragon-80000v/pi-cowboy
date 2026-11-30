@@ -31,11 +31,6 @@ import {
   lifecycleStartTime,
   lifecycleStatus,
 } from "../types.js";
-import type {
-  CowboyAgentParams,
-  CowboyAgents,
-} from "../agents/schemas/cowboy-agents.schema.js";
-import { BATCH_ITEM_SEPARATOR } from "../agents/batch.js";
 import { getStatusNote } from "../status-note.js";
 import {
   buildTaskSlug,
@@ -55,13 +50,7 @@ import { canonicalPath } from "../paths.js";
 import {
   getAgentConfig,
   resolveTypeOrDiscover,
-} from "../agents/agent-types.js";
-import {
-  resolveAgentTypeParam,
-  resolveDefaultOrchestrator,
-  resolveHarnessType,
-  resolveRequestedHarness,
-} from "../agents/spawn-defaults.js";
+} from "../templates/agents/agent-types.js";
 import {
   readModelRequest,
   readThinkingRequest,
@@ -75,18 +64,29 @@ import {
   getSessionCtx,
   getStore,
 } from "../shell.js";
-import { harnessModelReader } from "../agents/harness/model-list-read.js";
-import { BUILTIN_MULTIPLEXER } from "../agents/multiplexer-registry.js";
 import { assertNever, modelChoiceName } from "../utils.js";
-import type { AnyHarnessId } from "../agents/harness.js";
-import type { OrchestratorConfig } from "./types.js";
+import type { OrchestratorConfig } from "../templates/orchestrators/types.js";
 import {
   queuedCueContext,
   settledCueContext,
   spawnCueContext,
   type SettledOutcome,
-} from "./context.js";
-import { renderCue } from "./cues.js";
+} from "../templates/orchestrators/context.js";
+import { renderCue } from "../templates/orchestrators/cues.js";
+import type { AnyHarnessId } from "./harness.js";
+import { BUILTIN_MULTIPLEXER } from "./multiplexer-registry.js";
+import { harnessModelReader } from "./harness/model-list-read.js";
+import {
+  resolveAgentTypeParam,
+  resolveDefaultOrchestrator,
+  resolveHarnessType,
+  resolveRequestedHarness,
+} from "./spawn-defaults.js";
+import { BATCH_ITEM_SEPARATOR } from "./batch.js";
+import type {
+  CowboyAgentParams,
+  CowboyAgents,
+} from "./schemas/cowboy-agents.schema.js";
 
 // --- Intent ---
 
@@ -313,7 +313,13 @@ export class DelegationProtocol {
     ctx: ExtensionContext,
     toolCallId: string,
   ): Promise<DelegationProtocol> {
-    const agentType = resolveAgentTypeParam(params.agent_type);
+    // A configured default that no longer resolves degrades to `general-purpose` instead of failing the spawn; the fallback is reported here, so the caller sees which type it lost.
+    const agentType = resolveAgentTypeParam(
+      params.agent_type,
+      (message, kind) => {
+        ctx.ui.notify(message, kind);
+      },
+    );
     const prompt = params.prompt;
 
     // The orchestrator MUST name the task — the branch reads as the task, not the agent type. No derivation fallback.
@@ -326,8 +332,10 @@ export class DelegationProtocol {
     }
     const taskSlug = buildTaskSlug(taskName, getStore().agent.worktreePrefix);
 
-    // A configured template name that no longer resolves degrades to `default` instead of failing the spawn.
-    const orchestrator = resolveDefaultOrchestrator();
+    // A configured template name that no longer resolves degrades to `default` instead of failing the spawn; the fallback is reported here, so the caller sees which template it lost.
+    const orchestrator = resolveDefaultOrchestrator((message, kind) => {
+      ctx.ui.notify(message, kind);
+    });
 
     // Also scan the spawned worktree's .pi/agents/ — it can define a type the parent checkout lacks — unless the target is untrusted. The checkout is not provisioned yet, so only the parent project's directory is scanned here. The type resolves here rather than in `run`, so an unknown name fails the whole batch before any item spawns.
     const resolution = await resolveTypeOrDiscover(

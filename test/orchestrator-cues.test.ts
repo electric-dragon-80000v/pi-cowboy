@@ -11,13 +11,13 @@ import {
   queuedCueContext,
   settledCueContext,
   spawnCueContext,
-} from "../src/orchestrators/context.js";
+} from "../src/templates/orchestrators/context.js";
 import {
   renderCue,
   validateCueTemplate,
   validateOrchestratorCues,
-} from "../src/orchestrators/cues.js";
-import { DEFAULT_ORCHESTRATORS } from "../src/orchestrators/default-orchestrators.js";
+} from "../src/templates/orchestrators/cues.js";
+import { DEFAULT_ORCHESTRATORS } from "../src/templates/orchestrators/default-orchestrators.js";
 
 const CUES = DEFAULT_ORCHESTRATORS.default.cues;
 

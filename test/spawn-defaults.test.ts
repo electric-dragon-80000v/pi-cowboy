@@ -2,10 +2,10 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentConfig } from "../src/agents/types.js";
-import type { OrchestratorConfig } from "../src/orchestrators/types.js";
-import { registerAgents } from "../src/agents/agent-types.js";
-import { registerOrchestrators } from "../src/orchestrators/orchestrator-types.js";
-import { DEFAULT_ORCHESTRATORS } from "../src/orchestrators/default-orchestrators.js";
+import type { OrchestratorConfig } from "../src/templates/orchestrators/types.js";
+import { registerAgents } from "../src/templates/agents/agent-types.js";
+import { registerOrchestrators } from "../src/templates/orchestrators/orchestrator-types.js";
+import { DEFAULT_ORCHESTRATORS } from "../src/templates/orchestrators/default-orchestrators.js";
 import {
   requestedHarnessId,
   resolveAgentTypeParam,
@@ -353,6 +353,49 @@ describe("spawn-defaults — configured default agent type", () => {
     expect(resolveDefaultAgentType()).toBe("general-purpose");
   });
 
+  it("reports a selected agent type it could not resolve, and the fallback it took", () => {
+    configured.defaultAgentType = "ghost-type";
+    const notify = vi.fn();
+
+    resolveDefaultAgentType(notify);
+
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(
+      'Selected agent type "ghost-type" could not be found. Falling back to general-purpose.',
+      "warning",
+    );
+  });
+
+  it("reports nothing when the configured type resolves or is unset", () => {
+    const notify = vi.fn();
+
+    resolveDefaultAgentType(notify);
+    configured.defaultAgentType = "Code-Reviewer";
+    resolveDefaultAgentType(notify);
+    // A blank value is no selection at all.
+    configured.defaultAgentType = "   ";
+    resolveDefaultAgentType(notify);
+
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("resolves a configured template file's entry by the setting's value", () => {
+    const fromFile: AgentConfig = {
+      name: "pure",
+      description: "from the file",
+      systemPrompt: "",
+    };
+    registerAgents(new Map([["general-purpose", agent("general-purpose")]]), {
+      disableDefaultAgents: true,
+      fallback: new Map([["/tmp/pure.toml", fromFile]]),
+    });
+    configured.defaultAgentType = "/tmp/pure.toml";
+    const notify = vi.fn();
+
+    expect(resolveDefaultAgentType(notify)).toBe("/tmp/pure.toml");
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it("lets an explicit agent_type win and passes it through verbatim for the listener's resolution", () => {
     configured.defaultAgentType = "Code-Reviewer";
 
@@ -401,6 +444,16 @@ describe("spawn-defaults — configured default orchestrator", () => {
     expect(resolveDefaultOrchestratorName()).toBe("Custom");
   });
 
+  it("names a configured template file by the setting's value", () => {
+    registerOrchestrators(new Map(), {
+      disableDefaultOrchestrators: true,
+      fallback: new Map([["/tmp/pure.toml", orchestrator("pure")]]),
+    });
+    configured.defaultOrchestrator = " /tmp/pure.toml ";
+
+    expect(resolveDefaultOrchestratorName()).toBe("/tmp/pure.toml");
+  });
+
   it("degrades a configured orchestrator that no longer resolves to the code default", () => {
     configured.defaultOrchestrator = "ghost-orchestrator";
 
@@ -408,6 +461,32 @@ describe("spawn-defaults — configured default orchestrator", () => {
 
     expect(resolved).toBe(DEFAULT_ORCHESTRATORS.default);
     expect(resolved.name).toBe("default");
+  });
+
+  it("reports a selected orchestrator it could not resolve, and the fallback it took", () => {
+    configured.defaultOrchestrator = "ghost-orchestrator";
+    const notify = vi.fn();
+
+    resolveDefaultOrchestrator(notify);
+
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(
+      'Selected orchestrator "ghost-orchestrator" could not be found. Falling back to default.',
+      "warning",
+    );
+  });
+
+  it("reports nothing when the configured orchestrator resolves or is unset", () => {
+    const notify = vi.fn();
+
+    resolveDefaultOrchestrator(notify);
+    configured.defaultOrchestrator = "Custom";
+    resolveDefaultOrchestrator(notify);
+    // A blank value is no selection at all.
+    configured.defaultOrchestrator = "   ";
+    resolveDefaultOrchestrator(notify);
+
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it("backs `default` with the code fallback when the registry was never populated", () => {

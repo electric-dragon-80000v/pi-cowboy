@@ -1,6 +1,6 @@
 /** Display formatting helpers shared by the UI layer. */
 
-import { getAgentConfig } from "../agents/agent-types.js";
+import { getAgentConfig } from "../templates/agents/agent-types.js";
 import type { SubagentType } from "../agents/types.js";
 import type { AgentStatus } from "../types.js";
 import type { Theme } from "./types.js";

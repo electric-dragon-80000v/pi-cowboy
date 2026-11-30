@@ -18,7 +18,7 @@ import {
   type QueuedCueContext,
   type SettledCueContext,
   type SpawnedCueContext,
-} from "../src/orchestrators/context.js";
+} from "../src/templates/orchestrators/context.js";
 
 const PATH = "/wt/cow-fix-login-abc";
 const BRANCH = "cow-fix-login-abc";

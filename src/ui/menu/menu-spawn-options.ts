@@ -17,7 +17,10 @@ import type { ModelChoice } from "../../types.js";
 import type { Theme } from "../types.js";
 import { selectable } from "../../availability.js";
 import type { AnyHarnessId } from "../../agents/harness.js";
-import { getAgentConfig, getAvailableTypes } from "../../agents/agent-types.js";
+import {
+  getAgentConfig,
+  getAvailableTypes,
+} from "../../templates/agents/agent-types.js";
 import {
   resolveDefaultAgentType,
   resolveHarnessType,
@@ -88,14 +91,21 @@ export async function buildSpawnOptions(
   },
 ): Promise<Component> {
   const { tui: screenTui, theme, nav, onSpawn, onCancel } = screen;
-  const types = getAvailableTypes();
-  if (types.length === 0) {
+  const available = getAvailableTypes();
+  if (available.length === 0) {
     ctx.ui.notify("No agent types available", "error");
     onCancel();
   }
 
-  // The configured default leads; a value that no longer resolves falls to the first type.
+  // The configured default leads. A configured template file resolves without
+  // being a discovery entry, so it joins this row: the wizard must be able to
+  // keep the type in force. A value that resolves nothing falls to the first type.
   const configuredType = resolveDefaultAgentType();
+  const types =
+    available.includes(configuredType) ||
+    getAgentConfig(configuredType) === undefined
+      ? available
+      : [configuredType, ...available];
   let selectedType = types.includes(configuredType) ? configuredType : types[0];
 
   const session = getSessionCtx();

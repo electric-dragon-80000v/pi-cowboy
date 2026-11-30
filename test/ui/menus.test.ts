@@ -5,10 +5,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { registerAgents } from "../../src/agents/agent-types.js";
-import { registerOrchestrators } from "../../src/orchestrators/orchestrator-types.js";
+import { registerAgents } from "../../src/templates/agents/agent-types.js";
+import { registerOrchestrators } from "../../src/templates/orchestrators/orchestrator-types.js";
 import type { HarnessModelOptions } from "../../src/agents/harness/harness-registry.js";
-import { DEFAULT_ORCHESTRATORS } from "../../src/orchestrators/default-orchestrators.js";
+import { DEFAULT_ORCHESTRATORS } from "../../src/templates/orchestrators/default-orchestrators.js";
 import { showExtensionIndicator } from "../../src/ui/indicator.js";
 import { probed } from "../../src/availability.js";
 import type { ThinkingLevel } from "../../src/types.js";
@@ -407,6 +407,82 @@ describe("Agents menu — the hosted spawn-defaults rows", () => {
 
     expect(memory.store.agent.defaultAgentType).toBe("general-purpose");
     expect(memory.writes).toHaveLength(0);
+  });
+
+  it("shows the fallback in force when the configured agent type resolves nothing", async () => {
+    installStore({ global: { agent: { defaultAgentType: "ghost" } } });
+    const session = await openMain(200);
+
+    expect(session.rows()).toContainEqual({
+      label: "Agent",
+      value: "general-purpose",
+    });
+    expect(session.text()).not.toContain("not found");
+    // The warning belongs to the session's template load, not to opening this menu.
+    expect(
+      session.notifications.map((notification) => notification.message),
+    ).not.toContain(
+      'Selected agent type "ghost" could not be found. Falling back to general-purpose.',
+    );
+
+    session.open("Agent");
+    expect(session.text()).toMatch(/general-purpose \[[^\]]*\] ✓/);
+  });
+
+  it("shows the fallback in force when the configured orchestrator resolves nothing", async () => {
+    installStore({ global: { agent: { defaultOrchestrator: "ghost" } } });
+    const session = await openMain(200);
+
+    expect(session.rows()).toContainEqual({
+      label: "Orchestrator",
+      value: "default",
+    });
+    expect(session.text()).not.toContain("not found");
+    // The warning belongs to the session's template load, not to opening this menu.
+    expect(
+      session.notifications.map((notification) => notification.message),
+    ).not.toContain(
+      'Selected orchestrator "ghost" could not be found. Falling back to default.',
+    );
+
+    session.open("Orchestrator");
+    expect(session.text()).toMatch(/default +✓/);
+  });
+
+  it("shows a configured template file's key in force on both rows", async () => {
+    const agentFile = "/tmp/pure-agent.toml";
+    const orchestratorFile = "/tmp/pure-orchestrator.toml";
+    registerAgents(new Map(), {
+      disableDefaultAgents: true,
+      fallback: new Map([
+        [agentFile, { name: "pure", description: "", systemPrompt: "" }],
+      ]),
+    });
+    registerOrchestrators(new Map(), {
+      disableDefaultOrchestrators: true,
+      fallback: new Map([
+        [orchestratorFile, { ...DEFAULT_ORCHESTRATORS.default!, name: "pure" }],
+      ]),
+    });
+    installStore({
+      global: {
+        agent: {
+          defaultAgentType: agentFile,
+          defaultOrchestrator: orchestratorFile,
+        },
+      },
+    });
+
+    const session = await openMain(200);
+
+    expect(session.rows()).toContainEqual({
+      label: "Agent",
+      value: agentFile,
+    });
+    expect(session.rows()).toContainEqual({
+      label: "Orchestrator",
+      value: orchestratorFile,
+    });
   });
 });
 

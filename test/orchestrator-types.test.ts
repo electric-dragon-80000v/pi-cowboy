@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_ORCHESTRATORS } from "../src/orchestrators/default-orchestrators.js";
+import { DEFAULT_ORCHESTRATORS } from "../src/templates/orchestrators/default-orchestrators.js";
 import {
   getAvailableOrchestrators,
   getOrchestrator,
@@ -16,10 +16,10 @@ import {
   resolveOrchestrator,
   scanAndMergeOrchestrators,
   setOrchestratorScanDirs,
-} from "../src/orchestrators/orchestrator-types.js";
+} from "../src/templates/orchestrators/orchestrator-types.js";
 import { EXTENSION_ORCHESTRATORS_DIR } from "../src/paths.js";
 import { createSessionTemplates, setSessionTemplates } from "../src/shell.js";
-import type { OrchestratorConfig } from "../src/orchestrators/types.js";
+import type { OrchestratorConfig } from "../src/templates/orchestrators/types.js";
 
 const BASE = DEFAULT_ORCHESTRATORS.default;
 
@@ -72,6 +72,17 @@ describe("registerOrchestrators", () => {
 
     expect(getOrchestrator("default")).toBeUndefined();
     expect(getAvailableOrchestrators()).toEqual(["custom"]);
+  });
+
+  it("resolves a configured file's entry without offering it as a name", () => {
+    const fromFile = config("from-file");
+
+    registerOrchestrators(new Map([["alpha", config("alpha")]]), {
+      fallback: new Map([["/tmp/pure.toml", fromFile]]),
+    });
+
+    expect(resolveOrchestrator("/tmp/pure.toml")).toBe(fromFile);
+    expect(getAvailableOrchestrators()).not.toContain("/tmp/pure.toml");
   });
 });
 
@@ -178,7 +189,7 @@ describe("scanAndMergeOrchestrators", () => {
   it("returns the code defaults when no directory has templates", async () => {
     setOrchestratorScanDirs("", "");
 
-    const merged = await scanAndMergeOrchestrators();
+    const { merged } = await scanAndMergeOrchestrators();
 
     expect([...merged.keys()]).toEqual(["default", "with code review"]);
     expect(merged.get("default")?.cues).toEqual(BASE.cues);
@@ -195,7 +206,7 @@ describe("scanAndMergeOrchestrators", () => {
     });
     setOrchestratorScanDirs(userDir, projectDir);
 
-    const merged = await scanAndMergeOrchestrators();
+    const { merged } = await scanAndMergeOrchestrators();
 
     const base = merged.get("default")!;
     expect(base.displayName).toBe("From user");
@@ -222,7 +233,7 @@ describe("scanAndMergeOrchestrators", () => {
     });
     setOrchestratorScanDirs(userDir, projectDir, sharedDir);
 
-    const merged = await scanAndMergeOrchestrators();
+    const { merged } = await scanAndMergeOrchestrators();
     const base = merged.get("default")!;
 
     expect(base.guidance).toBe("project guidance");
@@ -240,7 +251,7 @@ describe("scanAndMergeOrchestrators", () => {
     setOrchestratorScanDirs(userDir, "");
     const notify = vi.fn();
 
-    const merged = await scanAndMergeOrchestrators({ notify });
+    const { merged } = await scanAndMergeOrchestrators({ notify });
 
     expect(notify).toHaveBeenCalledTimes(1);
     expect([...merged.keys()].sort()).toEqual([
@@ -257,7 +268,7 @@ describe("scanAndMergeOrchestrators", () => {
     });
     setOrchestratorScanDirs(userDir, "");
 
-    const merged = await scanAndMergeOrchestrators({
+    const { merged } = await scanAndMergeOrchestrators({
       disableDefaultOrchestrators: true,
     });
 
@@ -268,5 +279,151 @@ describe("scanAndMergeOrchestrators", () => {
       queued: BASE.cues.queued,
       settled: "only this",
     });
+  });
+});
+
+describe("configured orchestrator fallback", () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function tempDir(files: Record<string, string>): string {
+    const dir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "pi-cowboy-orch-fallback-"),
+    );
+    tempDirs.push(dir);
+    for (const [name, content] of Object.entries(files)) {
+      fs.writeFileSync(path.join(dir, name), content);
+    }
+    return dir;
+  }
+
+  const PURE = 'name = "pure"\nguidance = "from the file"\n';
+
+  it("keeps the file out of play when the value names a registered orchestrator", async () => {
+    const userDir = tempDir({ "pure.toml": PURE });
+    setOrchestratorScanDirs(userDir, "");
+
+    const { merged, fallback } = await scanAndMergeOrchestrators({
+      configured: "pure",
+    });
+
+    expect(merged.has("pure")).toBe(true);
+    expect(fallback.size).toBe(0);
+  });
+
+  it("loads the configured file under the value the setting holds", async () => {
+    const file = path.join(tempDir({ "pure.toml": PURE }), "pure.toml");
+    setOrchestratorScanDirs("", "");
+
+    const { merged, fallback } = await scanAndMergeOrchestrators({
+      configured: file,
+    });
+
+    expect(merged.has("pure")).toBe(false);
+    const config = fallback.get(file)!;
+    expect(config.name).toBe("pure");
+    expect(config.guidance).toBe("from the file");
+    // Every cue the file leaves undefined comes from the code default.
+    expect(config.cues).toEqual(BASE.cues);
+  });
+
+  it("treats a blank value as unset", async () => {
+    setOrchestratorScanDirs("", "");
+    const notify = vi.fn();
+
+    const { fallback } = await scanAndMergeOrchestrators({
+      configured: "   ",
+      notify,
+    });
+
+    expect(fallback.size).toBe(0);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("reports the code default when the configured path names no file", async () => {
+    setOrchestratorScanDirs("", "");
+    const notify = vi.fn();
+
+    const { fallback } = await scanAndMergeOrchestrators({
+      configured: "/definitely/not/here.toml",
+      notify,
+    });
+
+    expect(fallback.size).toBe(0);
+    expect(notify).toHaveBeenCalledWith(
+      'Selected orchestrator "/definitely/not/here.toml" could not be found. Falling back to default.',
+      "warning",
+    );
+  });
+
+  it("reports the code default for a name this project registers nothing for", async () => {
+    setOrchestratorScanDirs("", "");
+    const notify = vi.fn();
+
+    const { fallback } = await scanAndMergeOrchestrators({
+      configured: "pure-orchestrator",
+      notify,
+    });
+
+    expect(fallback.size).toBe(0);
+    expect(notify).toHaveBeenCalledWith(
+      'Selected orchestrator "pure-orchestrator" could not be found. Falling back to default.',
+      "warning",
+    );
+  });
+
+  it("does not report the built-in orchestrator when the built-ins are off", async () => {
+    setOrchestratorScanDirs("", "");
+    const notify = vi.fn();
+
+    await scanAndMergeOrchestrators({
+      disableDefaultOrchestrators: true,
+      configured: "default",
+      notify,
+    });
+
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("warns when the configured file exists but is not a usable template", async () => {
+    const file = path.join(
+      tempDir({
+        "broken.toml": 'name = "broken"\n\n[cues]\nspawned = "{{nope}}"\n',
+      }),
+      "broken.toml",
+    );
+    setOrchestratorScanDirs("", "");
+    const notify = vi.fn();
+
+    const { fallback } = await scanAndMergeOrchestrators({
+      configured: file,
+      notify,
+    });
+
+    expect(fallback.size).toBe(0);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0]![0]).toContain(
+      "is not a valid orchestrator template",
+    );
+  });
+
+  it("keys the file by the configured value even when its name is registered too", async () => {
+    const projectDir = tempDir({
+      "pure.toml": 'name = "pure"\nguidance = "from the project"\n',
+    });
+    const file = path.join(tempDir({ "pure.toml": PURE }), "pure.toml");
+    setOrchestratorScanDirs("", projectDir);
+
+    const { merged, fallback } = await scanAndMergeOrchestrators({
+      configured: file,
+    });
+
+    expect(merged.get("pure")!.guidance).toBe("from the project");
+    expect(fallback.get(file)!.guidance).toBe("from the file");
   });
 });

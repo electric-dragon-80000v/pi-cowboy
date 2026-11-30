@@ -16,14 +16,14 @@ import {
   getAllTypes,
   getAgentConfig,
   registerAgents,
-} from "../src/agents/agent-types.js";
+} from "../src/templates/agents/agent-types.js";
 import type { AgentConfig } from "../src/agents/types.js";
 import {
   getAvailableOrchestrators,
   getOrchestrator,
   registerOrchestrators,
-} from "../src/orchestrators/orchestrator-types.js";
-import type { OrchestratorConfig } from "../src/orchestrators/types.js";
+} from "../src/templates/orchestrators/orchestrator-types.js";
+import type { OrchestratorConfig } from "../src/templates/orchestrators/types.js";
 import {
   subagentResultDir,
   subagentResultFileFor,

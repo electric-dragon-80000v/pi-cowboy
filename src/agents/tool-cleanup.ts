@@ -11,7 +11,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { COWBOY_TOOLS, CONSTRAINED_SAMPLING } from "../cowboy-tools.js";
 import { getManager } from "../shell.js";
-import { formatActiveAgents } from "../orchestrators/protocol.js";
+import { formatActiveAgents } from "./protocol.js";
 import {
   CleanupBatchSchema,
   type CleanupBatchParams,

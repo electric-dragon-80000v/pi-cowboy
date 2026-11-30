@@ -5,7 +5,7 @@
  * general-purpose is embedded — other types are scanned .toml templates.
  */
 
-import type { AgentConfig } from "./types.js";
+import type { AgentConfig } from "../../agents/types.js";
 
 export const DEFAULT_AGENTS: Map<string, AgentConfig> = new Map([
   [

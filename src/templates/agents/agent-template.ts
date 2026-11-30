@@ -7,22 +7,25 @@
  */
 
 import { z } from "zod";
-import { ThinkingLevelSchema } from "../types.js";
-import { VALID_WORKTREE_CHECKOUT_TYPES } from "../spawn/worktree-policy.js";
-import { compactDefined } from "../templates/template-files.js";
-import { RESERVED_ENV_VARS_BY_FAMILY, type HarnessFamily } from "./harness.js";
+import { ThinkingLevelSchema } from "../../types.js";
+import { VALID_WORKTREE_CHECKOUT_TYPES } from "../../spawn/worktree-policy.js";
+import { compactDefined } from "../template-files.js";
+import {
+  RESERVED_ENV_VARS_BY_FAMILY,
+  type HarnessFamily,
+} from "../../agents/harness.js";
 import {
   mergeEnv,
   sanitizeEnv,
   type EnvOverrides,
   type EnvProblem,
-} from "./harness/env-overrides.js";
+} from "../../agents/harness/env-overrides.js";
 import type {
   EnvByFamily,
   ThinkingByFamily,
   ToolFilter,
   ToolsByFamily,
-} from "./types.js";
+} from "../../agents/types.js";
 
 const filterList = z.union([z.boolean(), z.array(z.string())]);
 

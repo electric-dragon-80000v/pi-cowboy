@@ -9,12 +9,13 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_ORCHESTRATORS } from "../src/orchestrators/default-orchestrators.js";
+import { DEFAULT_ORCHESTRATORS } from "../src/templates/orchestrators/default-orchestrators.js";
 import {
-  mergeOrchestrators,
+  overlayOrchestrators,
   parseOrchestratorFile,
   scanOrchestratorFilesInDir,
-} from "../src/orchestrators/orchestrator-discovery.js";
+} from "../src/templates/orchestrators/orchestrator-discovery.js";
+import { memoryLayer } from "../src/templates/layers.js";
 import { EXTENSION_ORCHESTRATORS_DIR } from "../src/paths.js";
 
 const BASE = DEFAULT_ORCHESTRATORS.default;
@@ -79,7 +80,9 @@ describe("shipped with-code-review orchestrator template", () => {
       notify,
     );
 
-    const merged = mergeOrchestrators(DEFAULT_ORCHESTRATORS, found, [], []);
+    const merged = await overlayOrchestrators(DEFAULT_ORCHESTRATORS, [
+      memoryLayer(found),
+    ]);
     const config = merged.get(SHIPPED_NAME);
 
     expect(config).toBeDefined();

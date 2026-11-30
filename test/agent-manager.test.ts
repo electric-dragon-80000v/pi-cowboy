@@ -21,8 +21,8 @@ import type {
 } from "../src/concurrency-pools.js";
 import { HerdrTaskRegistry as HerdrTaskRegistryImpl } from "../src/task-registry.js";
 import type { SpawnIntent } from "../src/spawn/spawn-coordinator.js";
-import type { OrchestratorConfig } from "../src/orchestrators/types.js";
-import { DEFAULT_ORCHESTRATORS } from "../src/orchestrators/default-orchestrators.js";
+import type { OrchestratorConfig } from "../src/templates/orchestrators/types.js";
+import { DEFAULT_ORCHESTRATORS } from "../src/templates/orchestrators/default-orchestrators.js";
 import type { AgentSpawn, ModelChoice } from "../src/types.js";
 import type { AgentHost, AgentHostRef } from "../src/agents/agent-host.js";
 import type {

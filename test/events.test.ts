@@ -121,17 +121,22 @@ vi.mock("../src/session-runtime.js", async () => {
 });
 
 const scanned = vi.hoisted(() => ({
-  agents: vi.fn(async () => ({})),
-  orchestrators: vi.fn(async () => ({})),
+  agents: vi.fn(async () => ({ merged: new Map(), fallback: new Map() })),
+  orchestrators: vi.fn(async () => ({
+    merged: new Map(),
+    fallback: new Map(),
+  })),
 }));
 
-vi.mock("../src/agents/agent-types.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/agents/agent-types.js")>()),
+vi.mock("../src/templates/agents/agent-types.js", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../src/templates/agents/agent-types.js")
+  >()),
   setAgentScanDirs: vi.fn(),
   scanAndMerge: scanned.agents,
   registerAgents: vi.fn(),
 }));
-vi.mock("../src/orchestrators/orchestrator-types.js", () => ({
+vi.mock("../src/templates/orchestrators/orchestrator-types.js", () => ({
   setOrchestratorScanDirs: vi.fn(),
   scanAndMergeOrchestrators: scanned.orchestrators,
   registerOrchestrators: vi.fn(),

@@ -27,7 +27,11 @@ tools = ["read", "bash", "grep", "find"]
 - Shared: `<project>/.agents/agents/` (loaded only when the project is trusted)
 - Project: `<project>/.pi/agents/` (loaded only when the project is trusted)
 
-Every template file must define a `name`. `pi-cowboy` skips any file that is missing `name`, contains invalid TOML, or includes an unrecognized key, and prints a one-line warning.
+Because directories are scanned at session start, a new template file appears in the pickers on your next `pi` session.
+
+`agent.defaultAgentType` may name a registered template, or an absolute path to a `.toml` file (`~/` is expanded). A name always wins: the file is read only when the value names no template this session registered, so a project that defines its own template under that name still overrides it. The path is injected only when it names an existing file. A file loaded this way is registered under the value the setting holds and is not offered in the type pickers — it is the configured value, not a discovery entry. When the value resolves nothing — an unknown name, a missing path, a relative path — the session reports `Selected agent type "…" could not be found. Falling back to general-purpose.` once, at start, as it loads the templates, and spawns use `general-purpose`. The Agents menu's `Agent` row shows that value in force, so the row reads as what a spawn will use rather than as the missing selection. Because a path is machine-specific, it belongs in the global config only.
+
+Every template file must define a `name`. `pi-cowboy` skips any file that is missing `name`, contains invalid TOML, or includes an unrecognized key, and prints a one-line warning. A file named by `agent.defaultAgentType` is held to the same rules, and one it can read but not use is reported at startup with the reason instead of being skipped quietly.
 
 ## Merging across layers
 

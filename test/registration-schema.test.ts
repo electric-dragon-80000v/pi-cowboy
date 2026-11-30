@@ -14,7 +14,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import { isRecord } from "../src/predicates.js";
 import { registerAgentTool, registerTools } from "../src/registration.js";
-import { registerAgents } from "../src/agents/agent-types.js";
+import { registerAgents } from "../src/templates/agents/agent-types.js";
 import type { AgentConfig } from "../src/agents/types.js";
 
 interface CapturedTool {

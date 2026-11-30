@@ -13,10 +13,13 @@
 
 import {
   parseTemplateToml,
+  readNamedTemplateFile,
   scanTemplateFilesInDir,
+  type TemplateFileRead,
   type TemplateNotify,
   type TemplateScanWarning,
-} from "../templates/template-files.js";
+} from "../template-files.js";
+import { overlayLayers, type TemplateLayer } from "../layers.js";
 import { DEFAULT_ORCHESTRATORS } from "./default-orchestrators.js";
 import {
   OrchestratorTemplateSchema,
@@ -59,43 +62,23 @@ export async function scanOrchestratorFilesInDir(
   );
 }
 
-// --- mergeOrchestrators ---
+// --- overlayOrchestrators ---
 
 /**
- * Merge defaults with user, shared, and project overrides (highest to lowest:
- * project > shared > user > defaults). Every name starts from the code
- * `default` base; a loaded template replaces only the cue events it defines.
+ * Merge layers over `base` (highest to lowest: project > shared > user >
+ * extension > defaults). Every name starts from the code `default` base; a
+ * loaded template replaces only the cue events it defines.
  */
-export function mergeOrchestrators(
-  defaults:
-    Map<string, OrchestratorConfig> | Record<string, OrchestratorConfig>,
-  userOrchestrators: OrchestratorTemplateFile[],
-  sharedOrchestrators: OrchestratorTemplateFile[],
-  projectOrchestrators: OrchestratorTemplateFile[],
-): Map<string, OrchestratorConfig> {
-  const result = new Map<string, OrchestratorConfig>(
-    defaults instanceof Map ? defaults : Object.entries(defaults),
-  );
-  const base = result.get("default") ?? DEFAULT_ORCHESTRATORS.default;
-
-  for (const layer of [
-    userOrchestrators,
-    sharedOrchestrators,
-    projectOrchestrators,
-  ]) {
-    for (const template of layer) {
-      if (!template.name) continue;
-      result.set(
-        template.name,
-        applyOverride(
-          result.get(template.name) ?? namedBase(template.name, base),
-          template,
-        ),
-      );
-    }
-  }
-
-  return result;
+export async function overlayOrchestrators(
+  base: Readonly<Record<string, OrchestratorConfig>>,
+  layers: readonly TemplateLayer<OrchestratorTemplateFile>[],
+): Promise<Map<string, OrchestratorConfig>> {
+  const perCueBase = base["default"] ?? DEFAULT_ORCHESTRATORS.default;
+  return overlayLayers(base, layers, {
+    name: (template) => template.name,
+    seed: (name) => namedBase(name, perCueBase),
+    apply: applyOverride,
+  });
 }
 
 /**
@@ -121,4 +104,30 @@ function applyOverride(
     cues: { ...base.cues, ...template.cues },
     guidance: template.guidance ?? base.guidance,
   };
+}
+
+/** One template as a config of its own, on the code `default` base. */
+export function templateConfig(
+  template: NamedOrchestratorTemplate,
+): OrchestratorConfig {
+  return applyOverride(
+    namedBase(template.name, DEFAULT_ORCHESTRATORS.default),
+    template,
+  );
+}
+
+// --- readOrchestratorFile ---
+
+/** A template whose `name` the reader confirmed, so it can be addressed. */
+export type NamedOrchestratorTemplate = OrchestratorTemplateFile & {
+  readonly name: string;
+};
+
+/** One named file read by the discovery rules: a valid, named template or why it cannot be used. */
+export type OrchestratorFileRead = TemplateFileRead<NamedOrchestratorTemplate>;
+
+export async function readOrchestratorFile(
+  file: string,
+): Promise<OrchestratorFileRead> {
+  return readNamedTemplateFile(file, "orchestrator", parseOrchestratorFile);
 }

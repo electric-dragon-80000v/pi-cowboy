@@ -13,9 +13,9 @@ import {
   buildAgentDetails,
   formatActiveAgents,
   runDelegationBatch,
-} from "../src/orchestrators/protocol.js";
-import { registerOrchestrators } from "../src/orchestrators/orchestrator-types.js";
-import type { OrchestratorConfig } from "../src/orchestrators/types.js";
+} from "../src/agents/protocol.js";
+import { registerOrchestrators } from "../src/templates/orchestrators/orchestrator-types.js";
+import type { OrchestratorConfig } from "../src/templates/orchestrators/types.js";
 import { probed, unprobed } from "../src/availability.js";
 import { setHarnessAvailability } from "../src/shell.js";
 import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";

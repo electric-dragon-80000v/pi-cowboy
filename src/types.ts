@@ -4,7 +4,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SubagentType, AgentInvocation } from "./agents/types.js";
 import type { AgentHostRef } from "./agents/agent-host.js";
 import type { AnyHarnessId } from "./agents/harness.js";
-import type { OrchestratorConfig } from "./orchestrators/types.js";
+import type { OrchestratorConfig } from "./templates/orchestrators/types.js";
 
 /**
  * pi's closed thinking vocabulary: `off` plus the six effort levels its CLI

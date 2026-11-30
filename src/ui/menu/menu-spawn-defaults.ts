@@ -2,15 +2,25 @@
  * menu-spawn-defaults.ts — the spawn-defaults rows the topmost agents menu hosts:
  * the default agent type and the default orchestrator, each with its picker.
  *
- * A pick pre-selects the value in force and persists through the store, so the
- * row's host repaints from the store rather than from the picker's return.
+ * A row shows the value in force: one that resolves nothing reads as the
+ * built-in fallback a spawn uses, which the session already reported when it
+ * loaded the templates. A pick pre-selects that value and persists through the
+ * store, so the row's host repaints from the store rather than from the
+ * picker's return.
  */
 
 import type { SettingItem } from "@earendil-works/pi-tui";
 import type { Theme } from "../types.js";
-import { getAgentConfig, getAvailableTypes } from "../../agents/agent-types.js";
-import { getAvailableOrchestrators } from "../../orchestrators/orchestrator-types.js";
-import { DEFAULT_ORCHESTRATORS } from "../../orchestrators/default-orchestrators.js";
+import {
+  getAgentConfig,
+  getAvailableTypes,
+} from "../../templates/agents/agent-types.js";
+import { getAvailableOrchestrators } from "../../templates/orchestrators/orchestrator-types.js";
+import {
+  resolveDefaultAgentType,
+  resolveDefaultOrchestratorName,
+} from "../../agents/spawn-defaults.js";
+import { DEFAULT_ORCHESTRATORS } from "../../templates/orchestrators/default-orchestrators.js";
 import { DEFAULT_AGENT_TYPE, DEFAULT_ORCHESTRATOR_NAME } from "../../types.js";
 import { SearchableSelectDialog } from "../searchable-select.js";
 import { getStore } from "../../shell.js";
@@ -21,6 +31,7 @@ function createAgentTypeSubmenu(
   store: ReturnType<typeof getStore>,
   notify: Notify,
   theme: Theme,
+  current: string,
 ): SubmenuFactory {
   return (_currentValue, done) => {
     const names = getAvailableTypes();
@@ -33,7 +44,7 @@ function createAgentTypeSubmenu(
     }));
     return new SearchableSelectDialog(
       items,
-      store.agent.defaultAgentType,
+      current,
       {
         onSelect: (value) => {
           if (value != null) {
@@ -54,6 +65,7 @@ function createOrchestratorSubmenu(
   store: ReturnType<typeof getStore>,
   notify: Notify,
   theme: Theme,
+  current: string,
 ): SubmenuFactory {
   return (_currentValue, done) => {
     const available = getAvailableOrchestrators();
@@ -62,7 +74,7 @@ function createOrchestratorSubmenu(
     const items = names.map((name) => ({ value: name, label: name }));
     return new SearchableSelectDialog(
       items,
-      store.agent.defaultOrchestrator,
+      current,
       {
         onSelect: (value) => {
           if (value != null) {
@@ -85,34 +97,46 @@ export interface SpawnDefaultsRowOptions {
   theme: Theme;
 }
 
+/**
+ * The Agent row: the configured type's key in force, else the code
+ * `general-purpose`. Silent — the session reported the fallback when it loaded
+ * the templates, and a row must not repeat it every time the menu opens.
+ */
 export function buildDefaultAgentTypeRow(
   options: SpawnDefaultsRowOptions,
 ): SettingItem {
+  const current = resolveDefaultAgentType();
   return {
     id: "defaultAgentType",
     label: "Agent",
-    currentValue: options.store.agent.defaultAgentType,
+    currentValue: current,
     submenu: createAgentTypeSubmenu(
       options.store,
       options.notify,
       options.theme,
+      current,
     ),
     description: `Agent type used when cowboy_agent omits \`agent_type\`. Default: ${DEFAULT_AGENT_TYPE}.`,
   };
 }
 
-/** The persisted default orchestrator: every spawn resolves its orchestration template from this row alone. */
+/**
+ * The Orchestrator row: the configured value's key in force, else the code
+ * `default`. Silent for the same reason as the agent row.
+ */
 export function buildDefaultOrchestratorRow(
   options: SpawnDefaultsRowOptions,
 ): SettingItem {
+  const current = resolveDefaultOrchestratorName();
   return {
     id: "defaultOrchestrator",
     label: "Orchestrator",
-    currentValue: options.store.agent.defaultOrchestrator,
+    currentValue: current,
     submenu: createOrchestratorSubmenu(
       options.store,
       options.notify,
       options.theme,
+      current,
     ),
     description: `Orchestration template used for every cowboy_agent spawn; the tool accepts no per-call orchestrator input. Default: ${DEFAULT_ORCHESTRATOR_NAME}.`,
   };

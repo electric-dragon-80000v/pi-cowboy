@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   parseAgentFile,
   scanAgentFilesInDir,
-} from "../src/agents/agent-discovery.js";
+} from "../src/templates/agents/agent-discovery.js";
 import { EXTENSION_AGENTS_DIR } from "../src/paths.js";
 import { describeParseError } from "../src/templates/template-files.js";
 
