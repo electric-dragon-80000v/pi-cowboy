@@ -1,8 +1,9 @@
 /**
  * pane-launcher.test.ts — the pane-launcher install: stage an executable
  * wrapper, point the pane's `PATH` at it until the probe proves the shadowed
- * command answers, retry a lost `pane run`, then fail loud in the
- * wrapper's own name — and, for a harness whose launch state is more than the
+ * command answers, retry a lost `pane run`, then fail loud in the wrapper's
+ * own name, naming a shadowing function or alias as the likely reason a probe
+ * never answers — and, for a harness whose launch state is more than the
  * wrapper, run the caller's proof in the wrapper's proof mode once it is up.
  *
  * The install is named by its caller, so these tests exercise a harness that
@@ -183,6 +184,21 @@ describe("installPaneLauncher", () => {
 
     // One install per attempt.
     expect(run).toHaveBeenCalledTimes(5);
+  });
+
+  it("names a shadowing function or alias as the likely reason a probe never answers", async () => {
+    vi.useFakeTimers();
+    const { pane, timeOutWhen } = makePane();
+    timeOutWhen(() => true);
+
+    const promise = installPaneLauncher(pane, "w1:p1", SPEC);
+    // A function or alias outranks PATH, so the probe cannot reach the wrapper
+    // and the install has no way to tell that case from a lost run.
+    const assertion = expect(promise).rejects.toThrow(
+      /defines codex as a function or alias/,
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    await assertion;
   });
 });
 

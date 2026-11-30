@@ -461,6 +461,8 @@ describe("prepare", () => {
     );
     await vi.advanceTimersByTimeAsync(60_000);
     await assertion;
+    // The pane's own `pi` may be a function or alias, which outranks PATH.
+    await expect(promise).rejects.toThrow(/defines pi as a function or alias/);
 
     // One install per attempt.
     expect(runInPaneMock.mock.calls.length).toBe(5);
