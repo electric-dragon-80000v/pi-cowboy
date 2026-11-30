@@ -454,6 +454,27 @@ describe("Spawn wizard — spawn", () => {
     expect(session.closedScreens).toEqual([]);
   });
 
+  it("closes the menu when the prompt answers, before the launch lands", async () => {
+    // A launch that has not settled yet: the menu is gone already, rather than
+    // falling back to the options screen while the worktree and pane are made.
+    let landSpawn: (() => void) | undefined;
+    setCoordinator({
+      spawn: () =>
+        new Promise<void>((resolve) => {
+          landSpawn = resolve;
+        }),
+    });
+    const session = openWizard();
+    await toSpawnOptions(session);
+
+    await spawnWith(session, { prompt: "Do the thing" });
+
+    expect(session.closedScreens).toEqual([0]);
+
+    landSpawn?.();
+    await session.settle();
+  });
+
   it("takes a multi-line prompt, Shift+Enter for each newline", async () => {
     const session = openWizard();
     await toSpawnOptions(session);

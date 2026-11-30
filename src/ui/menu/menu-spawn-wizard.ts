@@ -43,7 +43,8 @@ const DERIVED_DESCRIPTION_MAX_LENGTH = 50;
 /**
  * The spawn wizard as one level: the options list. Spawn pushes the steps that
  * follow — worktree name (when new), then the prompt — so each is one step up
- * from the next and the options are still there if the user backs out.
+ * from the next and the options are still there if the user backs out. The
+ * prompt is the last thing the wizard asks, so its answer closes the menu.
  */
 export function spawnWizardLevel(
   ctx: ExtensionCommandContext,
@@ -88,7 +89,6 @@ export function spawnWizardLevel(
       const manager = getManagerOrNull();
       if (!manager) {
         ctx.ui.notify("Spawn failed: agent manager unavailable", "error");
-        nav.close();
         return;
       }
       // Minted before the worktree so the in-progress line names the handle
@@ -206,8 +206,11 @@ export function spawnWizardLevel(
       );
       if (prompt === undefined) return;
 
-      await launch(configuration, worktree, prompt);
+      // The answers are in, so the menu has nothing left to ask: it closes here
+      // rather than after the launch, whose worktree and pane take long enough
+      // that the options would otherwise reappear under it.
       nav.close();
+      await launch(configuration, worktree, prompt);
     };
 
     return await buildSpawnOptions(ctx, harnessModelOptions, {
