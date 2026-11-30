@@ -319,7 +319,7 @@ describe("ProcessSupervisorEngine.adopt", () => {
 
     const watchPromise = supervisor.watch();
     expect(await advancePolls(watchPromise, 2)).toBe("settled");
-    await expect(watchPromise).resolves.toEqual({
+    await expect(watchPromise).resolves.toMatchObject({
       kind: "completed",
       deliverable: "the answer nobody saw",
     });
@@ -333,7 +333,7 @@ describe("ProcessSupervisorEngine.adopt", () => {
 
     deliverable.report = "the follow-up work";
     expect(await advancePolls(watchPromise, 2)).toBe("settled");
-    await expect(watchPromise).resolves.toEqual({
+    await expect(watchPromise).resolves.toMatchObject({
       kind: "completed",
       deliverable: "the follow-up work",
     });
@@ -395,9 +395,24 @@ describe("ProcessSupervisorEngine.watch — completed (report artifact)", () => 
     expect(outcome).toBe("pending");
 
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(outcome).toEqual({
+    expect(outcome).toMatchObject({
       kind: "completed",
       deliverable: "final answer",
+    });
+  });
+
+  it("carries the report's stamp, so a delivery can be recorded against the file", async () => {
+    const { deliverable, supervisor } = makeFixture({ agent: doneAgent });
+    deliverable.report = "stamped";
+    await supervisor.start(PLAN, REF);
+    const watchPromise = supervisor.watch();
+
+    expect(await advancePolls(watchPromise, 2)).toBe("settled");
+    // The file's first write carries stamp 1: the outcome must hand it on.
+    await expect(watchPromise).resolves.toEqual({
+      kind: "completed",
+      deliverable: "stamped",
+      mtime: 1,
     });
   });
 
@@ -426,7 +441,7 @@ describe("ProcessSupervisorEngine.watch — completed (report artifact)", () => 
     expect(await advancePolls(watchPromise, 1)).toBe("pending");
 
     expect(await advancePolls(watchPromise, 1)).toBe("settled");
-    await expect(watchPromise).resolves.toEqual({
+    await expect(watchPromise).resolves.toMatchObject({
       kind: "completed",
       deliverable: "second draft",
     });
@@ -845,7 +860,7 @@ describe("ProcessSupervisorEngine.watch — reports after settlement", () => {
 
     deliverable.report = "first answer";
     expect(await advancePolls(watchPromise, 2)).toBe("settled");
-    await expect(watchPromise).resolves.toEqual({
+    await expect(watchPromise).resolves.toMatchObject({
       kind: "completed",
       deliverable: "first answer",
     });
@@ -856,7 +871,7 @@ describe("ProcessSupervisorEngine.watch — reports after settlement", () => {
     await vi.advanceTimersByTimeAsync(2_000);
     expect(followUps).toEqual(["and one more thing"]);
     // The run stays settled: a follow-up never rewrites the outcome.
-    await expect(watchPromise).resolves.toEqual({
+    await expect(watchPromise).resolves.toMatchObject({
       kind: "completed",
       deliverable: "first answer",
     });

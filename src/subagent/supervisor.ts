@@ -48,7 +48,12 @@ export interface SubagentLaunchPlan {
 }
 
 export type SubagentExitOutcome =
-  | { kind: "completed"; deliverable: string }
+  | {
+      kind: "completed";
+      deliverable: string;
+      /** The report's own stamp: the watermark a later start compares the file against. */
+      mtime: number;
+    }
   | { kind: "stopped"; initiator: StopInitiator };
 
 export interface ProcessSupervisor {
@@ -89,9 +94,10 @@ export interface ProcessSupervisorOptions {
   stopInitiator?: StopInitiator;
   /**
    * A report delivered after the run already settled: work the recorded result
-   * does not carry. The run's first report settles instead of calling this.
+   * does not carry. The run's first report settles instead of calling this. The
+   * stamp is the report's own, so the delivery can be recorded against the file.
    */
-  onFollowUp?: (deliverable: string) => void;
+  onFollowUp?: (deliverable: string, mtime: number) => void;
 }
 
 const DEFAULT_POLL_MS = 2_000;
@@ -120,7 +126,8 @@ type SupervisorPhase =
 export class ProcessSupervisorEngine implements ProcessSupervisor {
   private readonly pollMs: number;
   private readonly stopInitiator: StopInitiator;
-  private readonly onFollowUp: ((deliverable: string) => void) | undefined;
+  private readonly onFollowUp:
+    ((deliverable: string, mtime: number) => void) | undefined;
   private readonly stopProcess: (
     ref: AgentHostRef,
     timeoutMs: number,
@@ -395,11 +402,15 @@ export class ProcessSupervisorEngine implements ProcessSupervisor {
     this.held = null;
     this.delivered = report;
     if (this.outcome === null) {
-      this.settle({ kind: "completed", deliverable: report.content });
+      this.settle({
+        kind: "completed",
+        deliverable: report.content,
+        mtime: report.mtime,
+      });
       return;
     }
     // The run already settled: this is work done after its recorded result.
-    if (this.isWatching()) this.onFollowUp?.(report.content);
+    if (this.isWatching()) this.onFollowUp?.(report.content, report.mtime);
   }
 
   /** One artifact read; a failed read is a poll with nothing in it. */

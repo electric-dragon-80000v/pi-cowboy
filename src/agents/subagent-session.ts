@@ -1252,9 +1252,24 @@ export class SubagentSession {
     return {
       stopInitiator: "agent",
       stopProcess: (ref, timeoutMs) => this.stopHarnessProcess(ref, timeoutMs),
-      onFollowUp: (deliverable) =>
-        this.deps.onFollowUpResult(this.spawn, deliverable),
+      onFollowUp: (deliverable, mtime) => {
+        // A follow-up is a delivery too: without its stamp a restart would hand
+        // the same words over again.
+        this.rememberReport(mtime);
+        this.commit(this.run);
+        this.deps.onFollowUpResult(this.spawn, deliverable);
+      },
     };
+  }
+
+  /**
+   * Record that the parent has been shown the report written at `mtime`, so a
+   * start can tell which writes it has not seen. The launch carries the stamp,
+   * and a revive or handover starts a new launch on a fresh file.
+   */
+  private rememberReport(mtime: number): void {
+    if (this.launchState === undefined) return;
+    this.launchState = { ...this.launchState, reportDeliveredAt: mtime };
   }
 
   /**
@@ -1306,6 +1321,8 @@ export class SubagentSession {
     });
     switch (outcome.kind) {
       case "completed": {
+        // Stamped before the settling commit, which is what publishes it.
+        this.rememberReport(outcome.mtime);
         this.commit(
           enterSettling(
             this.run,

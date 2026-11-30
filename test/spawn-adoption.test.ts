@@ -15,11 +15,32 @@ import {
   createSpawnJournal,
   type SpawnJournal,
 } from "../src/agents/spawn-journal.js";
-import type { SpawnJournalEntry } from "../src/agents/spawn-record.js";
+import type {
+  SpawnJournalEntry,
+  SpawnRecord,
+} from "../src/agents/spawn-record.js";
+import {
+  createResultReconciliation,
+  type ReconciledDelivery,
+} from "../src/agents/result-reconciliation.js";
+import type { DeliverableReport } from "../src/subagent/deliverable.js";
 import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
 
 /** The verdict source a test uses when it is not the subject: adopt as recorded. */
 const TRUSTING = async () => ({ kind: "adopt-live" }) as const;
+
+/** The report source a test uses when the file is not the subject: nothing on disk. */
+const NOTHING_OWED = async () => null;
+
+/** The real watermark rule over a fixed file, for tests about what adoption does with it. */
+function reconciling(
+  report: DeliverableReport | null,
+): (record: SpawnRecord) => Promise<DeliverableReport | null> {
+  const reconciliation = createResultReconciliation({
+    read: async () => report,
+  });
+  return (record) => reconciliation.owed(record);
+}
 
 /** A spawn in the phase a test asks for. */
 function spawn(
@@ -85,7 +106,12 @@ describe("a reload: an empty store over a remembered branch", () => {
     ]);
     const store = new AgentSpawnStore();
 
-    await adoptSpawnRecords({ journal, store, verdictOf: TRUSTING });
+    await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
+      journal,
+      store,
+      verdictOf: TRUSTING,
+    });
 
     expect(store.list().map((s) => s.id)).toEqual(["aaaaaaaa", "bbbbbbbb"]);
     // The branch already holds them; re-writing would double the file per reload.
@@ -128,6 +154,7 @@ describe("a reload: an empty store over a remembered branch", () => {
     const store = new AgentSpawnStore();
 
     await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
       journal: harness([entryFor(settled)]).journal,
       store,
       verdictOf: TRUSTING,
@@ -151,7 +178,12 @@ describe("a reload: an empty store over a remembered branch", () => {
     ]);
     const store = new AgentSpawnStore();
 
-    await adoptSpawnRecords({ journal, store, verdictOf: TRUSTING });
+    await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
+      journal,
+      store,
+      verdictOf: TRUSTING,
+    });
 
     const restored = store.get("aaaaaaaa")!;
     expect(restored.lifecycle).toMatchObject({
@@ -183,7 +215,12 @@ describe("a reload: an empty store over a remembered branch", () => {
     ]);
     const store = new AgentSpawnStore();
 
-    await adoptSpawnRecords({ journal, store, verdictOf: TRUSTING });
+    await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
+      journal,
+      store,
+      verdictOf: TRUSTING,
+    });
 
     expect(store.list()).toEqual([]);
   });
@@ -196,7 +233,12 @@ describe("a replacement session: a populated store over a fresh branch", () => {
     store.add(spawn("aaaaaaaa"));
     store.add(spawn("bbbbbbbb"));
 
-    await adoptSpawnRecords({ journal, store, verdictOf: TRUSTING });
+    await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
+      journal,
+      store,
+      verdictOf: TRUSTING,
+    });
 
     expect(
       appended.map((e) => (e.kind === "spawn" ? e.record.id : null)),
@@ -209,7 +251,12 @@ describe("a replacement session: a populated store over a fresh branch", () => {
     store.add(spawn("aaaaaaaa"));
     store.add(spawn("bbbbbbbb"));
 
-    await adoptSpawnRecords({ journal, store, verdictOf: TRUSTING });
+    await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
+      journal,
+      store,
+      verdictOf: TRUSTING,
+    });
 
     expect(appended).toHaveLength(1);
     expect(appended[0]).toMatchObject({ record: { id: "bbbbbbbb" } });
@@ -221,7 +268,12 @@ describe("a replacement session: a populated store over a fresh branch", () => {
     const store = new AgentSpawnStore();
     store.add(live);
 
-    await adoptSpawnRecords({ journal, store, verdictOf: TRUSTING });
+    await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
+      journal,
+      store,
+      verdictOf: TRUSTING,
+    });
 
     // Same object, same run: the record is a backup, never the truth while live.
     expect(store.get("aaaaaaaa")).toBe(live);
@@ -254,7 +306,13 @@ describe("hostile input", () => {
     const store = new AgentSpawnStore();
 
     await expect(
-      adoptSpawnRecords({ journal, store, verdictOf: TRUSTING, notify }),
+      adoptSpawnRecords({
+        owedReport: NOTHING_OWED,
+        journal,
+        store,
+        verdictOf: TRUSTING,
+        notify,
+      }),
     ).resolves.toBeUndefined();
     expect(store.list().map((s) => s.id)).toEqual(["aaaaaaaa"]);
     // The unreadable record is counted, not named: it has no id left to name.
@@ -274,6 +332,7 @@ describe("hostile input", () => {
 
     await expect(
       adoptSpawnRecords({
+        owedReport: NOTHING_OWED,
         journal: broken,
         store: new AgentSpawnStore(),
         verdictOf: TRUSTING,
@@ -288,7 +347,11 @@ describe("hostile input", () => {
 
 /** A record's spawn with a pane address: the shape a run in flight has. */
 function liveSpawn(id: string): AgentSpawn {
-  const base = spawn(id, { phase: "spawned", startedAt: 1_700_000_000_000 });
+  const base = spawn(id, {
+    phase: "spawned",
+    startedAt: 1_700_000_000_000,
+    launch: { resultFile: `/staging/pi-cowboy/${id}/result.md` },
+  });
   return {
     ...base,
     execution: {
@@ -310,6 +373,7 @@ describe("verified adoption", () => {
     const { journal, appended } = harness([entryFor(liveSpawn("aaaaaaaa"))]);
     const store = new AgentSpawnStore();
     await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
       journal,
       store,
       verdictOf: async () => ({ kind: "adopt-live" }),
@@ -327,6 +391,7 @@ describe("verified adoption", () => {
     const { journal, appended } = harness([entryFor(liveSpawn("aaaaaaaa"))]);
     const store = new AgentSpawnStore();
     await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
       journal,
       store,
       verdictOf: async () => ({
@@ -351,10 +416,152 @@ describe("verified adoption", () => {
     });
   });
 
+  it("settles a run from its report when its process is gone", async () => {
+    const { journal, appended } = harness([entryFor(liveSpawn("aaaaaaaa"))]);
+    const store = new AgentSpawnStore();
+    const owed: ReconciledDelivery[] = [];
+    await adoptSpawnRecords({
+      owedReport: reconciling({
+        content: "the report",
+        mtime: 1_700_000_000_500,
+      }),
+      onReportOwed: (delivery) => owed.push(delivery),
+      journal,
+      store,
+      verdictOf: async () => ({
+        kind: "settle",
+        reason: "the process is gone",
+      }),
+    });
+
+    // The report is the outcome the parent acts on, so the run did not fail.
+    expect(store.get("aaaaaaaa")?.lifecycle).toMatchObject({
+      phase: "settled",
+      status: "completed",
+      result: "the report",
+      launch: { reportDeliveredAt: 1_700_000_000_500 },
+    });
+    expect(owed).toEqual([{ kind: "settled", spawnId: "aaaaaaaa" }]);
+    // The settlement and its stamp are news the branch does not have.
+    expect(appended).toHaveLength(1);
+  });
+
+  it("keeps a record with nothing left but an undelivered report", async () => {
+    const { journal } = harness([entryFor(liveSpawn("aaaaaaaa"))]);
+    const store = new AgentSpawnStore();
+    const owed: ReconciledDelivery[] = [];
+    await adoptSpawnRecords({
+      owedReport: reconciling({ content: "the report", mtime: 42 }),
+      onReportOwed: (delivery) => owed.push(delivery),
+      journal,
+      store,
+      verdictOf: async () => ({ kind: "forget" }),
+    });
+
+    expect(store.get("aaaaaaaa")?.lifecycle).toMatchObject({
+      phase: "settled",
+      status: "completed",
+      result: "the report",
+    });
+    expect(owed).toEqual([{ kind: "settled", spawnId: "aaaaaaaa" }]);
+  });
+
+  it("hands a live run's report to the supervisor watching it", async () => {
+    const owedReport = vi.fn(async () => ({ content: "x", mtime: 1 }));
+    const { journal } = harness([entryFor(liveSpawn("aaaaaaaa"))]);
+    const store = new AgentSpawnStore();
+    await adoptSpawnRecords({
+      owedReport,
+      journal,
+      store,
+      verdictOf: async () => ({ kind: "adopt-live" }),
+    });
+
+    // One delivery, from the pane's watch: reading here would send it twice.
+    expect(owedReport).not.toHaveBeenCalled();
+    expect(store.get("aaaaaaaa")?.lifecycle).toMatchObject({
+      phase: "spawned",
+    });
+  });
+
+  it("delivers a report written after the settlement it recorded", async () => {
+    const settled: AgentSpawn = {
+      ...liveSpawn("aaaaaaaa"),
+      lifecycle: {
+        phase: "settled",
+        startedAt: 1_700_000_000_000,
+        launch: {
+          resultFile: "/staging/pi-cowboy/aaaaaaaa/result.md",
+          reportDeliveredAt: 1_700_000_000_500,
+        },
+        status: "completed",
+        result: "first report",
+        completedAt: 1_700_000_000_600,
+      },
+    };
+    const { journal, appended } = harness([entryFor(settled)]);
+    const store = new AgentSpawnStore();
+    const owed: ReconciledDelivery[] = [];
+    await adoptSpawnRecords({
+      owedReport: reconciling({
+        content: "more work",
+        mtime: 1_700_000_001_000,
+      }),
+      onReportOwed: (delivery) => owed.push(delivery),
+      journal,
+      store,
+      verdictOf: TRUSTING,
+    });
+
+    // The settlement stands; the later words arrive as what came after it.
+    expect(store.get("aaaaaaaa")?.lifecycle).toMatchObject({
+      status: "completed",
+      result: "first report",
+      launch: { reportDeliveredAt: 1_700_000_001_000 },
+    });
+    expect(owed).toEqual([
+      { kind: "follow-up", spawnId: "aaaaaaaa", deliverable: "more work" },
+    ]);
+    // The stamp is a fact the branch has to hold, or the next start repeats it.
+    expect(appended).toHaveLength(1);
+  });
+
+  it("restores an ended run whose report is the one it delivered", async () => {
+    const { journal, appended } = harness([
+      entryFor({
+        ...liveSpawn("aaaaaaaa"),
+        lifecycle: {
+          phase: "settled",
+          startedAt: 1,
+          launch: {
+            resultFile: "/staging/pi-cowboy/aaaaaaaa/result.md",
+            reportDeliveredAt: 9,
+          },
+          status: "completed",
+          result: "done",
+          completedAt: 2,
+        },
+      }),
+    ]);
+    const store = new AgentSpawnStore();
+    const owed: ReconciledDelivery[] = [];
+    await adoptSpawnRecords({
+      owedReport: reconciling({ content: "done", mtime: 9 }),
+      onReportOwed: (delivery) => owed.push(delivery),
+      journal,
+      store,
+      verdictOf: TRUSTING,
+    });
+
+    expect(owed).toEqual([]);
+    expect(appended).toEqual([]);
+  });
+
   it("forgets a record with nothing left, leaving a tombstone", async () => {
     const { journal, appended } = harness([entryFor(liveSpawn("aaaaaaaa"))]);
     const store = new AgentSpawnStore();
     await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
       journal,
       store,
       verdictOf: async () => ({ kind: "forget" }),
@@ -373,7 +580,12 @@ describe("verified adoption", () => {
     ]);
     const store = new AgentSpawnStore();
 
-    await adoptSpawnRecords({ journal, store, verdictOf });
+    await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
+      journal,
+      store,
+      verdictOf,
+    });
 
     expect(verdictOf).not.toHaveBeenCalled();
     expect(store.get("aaaaaaaa")?.lifecycle).toMatchObject({
@@ -397,7 +609,12 @@ describe("verified adoption", () => {
     ]);
     const store = new AgentSpawnStore();
 
-    await adoptSpawnRecords({ journal, store, verdictOf });
+    await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
+      journal,
+      store,
+      verdictOf,
+    });
 
     expect(verdictOf).not.toHaveBeenCalled();
     expect(store.get("aaaaaaaa")?.lifecycle).toMatchObject({
@@ -424,6 +641,7 @@ describe("a restored run whose task slug another tracked run holds", () => {
     store.add(onSlug("aaaaaaaa", "shared-task"));
     const { journal } = harness([entryFor(onSlug("bbbbbbbb", "shared-task"))]);
     await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
       journal,
       store,
       verdictOf: async () => ({ kind: "adopt-live" }),
@@ -452,6 +670,7 @@ describe("a restored run whose task slug another tracked run holds", () => {
     const { journal } = harness([entryFor(onSlug("bbbbbbbb", "other-task"))]);
 
     await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
       journal,
       store,
       verdictOf: async () => ({ kind: "adopt-live" }),
@@ -478,6 +697,7 @@ describe("a restored run whose task slug another tracked run holds", () => {
     const { journal } = harness([entryFor(onSlug("bbbbbbbb", "shared-task"))]);
 
     await adoptSpawnRecords({
+      owedReport: NOTHING_OWED,
       journal,
       store,
       verdictOf: async () => ({ kind: "adopt-live" }),

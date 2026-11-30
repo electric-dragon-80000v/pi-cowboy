@@ -260,7 +260,10 @@ const SafePathSchema = z
     "a path may not traverse upwards",
   );
 
-const LaunchSchema = z.object({ resultFile: SafePathSchema });
+const LaunchSchema = z.object({
+  resultFile: SafePathSchema,
+  reportDeliveredAt: z.number().optional(),
+});
 
 const RetentionSchema = z.union([
   z.object({ kind: z.literal("dirty") }),

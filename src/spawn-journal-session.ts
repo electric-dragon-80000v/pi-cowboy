@@ -26,15 +26,25 @@ import {
   SPAWN_JOURNAL_CUSTOM_TYPE,
 } from "./agents/spawn-journal.js";
 import {
+  createResultReconciliation,
+  type ReconciledDelivery,
+} from "./agents/result-reconciliation.js";
+import {
   createSpawnVerification,
   type Verdict,
 } from "./agents/spawn-verification.js";
 import type { ExecutionRuntime } from "./agents/agent-host.js";
 import type { SpawnRecord } from "./agents/spawn-record.js";
+import { FileDeliverable } from "./subagent/deliverable.js";
 import { getAgentSpawns } from "./shell.js";
 
 /** One session's bound journal. */
 export interface SessionSpawnJournal {
+  /**
+   * Reports recovered from the branch, for delivery once this session has a
+   * coordinator to send them through.
+   */
+  readonly owedReports: readonly ReconciledDelivery[];
   /** Unbind: no write may outlive the session that gave the journal a target. */
   dispose(): void;
 }
@@ -72,18 +82,30 @@ export async function bindSessionSpawnJournal(
     notify,
   });
 
+  // A report is read through the same file the supervisor polls, so the words a
+  // start recovers are the words a watched run would have delivered.
+  const reconciliation = createResultReconciliation({
+    read: (resultFile) => new FileDeliverable(resultFile).readDeliverable(),
+  });
+  const owedReports: ReconciledDelivery[] = [];
+
   // Bound after adoption: a restore publishes nothing, and the seed pass writes
-  // the spawns the branch does not know yet.
+  // the spawns the branch does not know yet. A recovered report is queued rather
+  // than sent: there is no coordinator to send it through until the session is
+  // wired.
   await adoptSpawnRecords({
     journal,
     store: getAgentSpawns(),
     verdictOf: (record: SpawnRecord): Promise<Verdict> =>
       verification.verdict(record),
+    owedReport: (record) => reconciliation.owed(record),
+    onReportOwed: (delivery) => owedReports.push(delivery),
     notify,
   });
   getAgentSpawns().setObserver(journal);
 
   return {
+    owedReports,
     dispose(): void {
       // Only this session's own binding goes: a replacement session's start can bind
       // its journal before this teardown runs, and clearing that one blind would

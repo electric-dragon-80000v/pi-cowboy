@@ -107,7 +107,7 @@ describe("createPaneSupervisor", () => {
     fixture.deliverable.deliverable = "the answer";
     await vi.advanceTimersByTimeAsync(1_000); // first sighting: held
     await vi.advanceTimersByTimeAsync(1_000); // confirm: final
-    expect(outcomes).toEqual([
+    expect(outcomes).toMatchObject([
       { kind: "completed", deliverable: "the answer" },
     ]);
   });

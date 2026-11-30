@@ -337,6 +337,45 @@ describe("SpawnCoordinator completion nudges", () => {
     }
   });
 
+  it("delivers a recovered report as the settlement and the follow-up it is", async () => {
+    vi.useFakeTimers();
+    try {
+      const sendMessage = vi.fn();
+      getPiInstanceMock.mockReturnValue({ sendMessage });
+      // A record a start settled from its result file, and one that wrote again.
+      const spawn = {
+        ...spawnedSpawn("recovered", "fix-login-flow"),
+        lifecycle: {
+          phase: "settled",
+          startedAt: 1,
+          status: "completed",
+          result: "the report",
+          completedAt: 2,
+        },
+      } as AgentSpawn;
+      const coordinator = new SpawnCoordinator(managerFor(spawn));
+
+      coordinator.deliverReconciled([
+        { kind: "settled", spawnId: "recovered" },
+        {
+          kind: "follow-up",
+          spawnId: "recovered",
+          deliverable: "more work",
+        },
+      ]);
+      vi.advanceTimersByTime(NUDGE_WINDOW_MS);
+
+      expect(sendMessage).toHaveBeenCalledTimes(2);
+      expect(sendMessage.mock.calls[0]![0].content).toContain("the report");
+      expect(sendMessage.mock.calls[1]![0].content).toContain(
+        "reported again after settling",
+      );
+      expect(sendMessage.mock.calls[1]![0].content).toContain("more work");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("queues the nudge as a follow-up while the orchestrator is mid-turn", async () => {
     vi.useFakeTimers();
     try {

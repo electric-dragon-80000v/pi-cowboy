@@ -27,6 +27,7 @@ import {
   TaskAlreadyInFlightError,
 } from "../task-registry.js";
 import type { LiveAttempt } from "../agents/agent-host.js";
+import type { ReconciledDelivery } from "../agents/result-reconciliation.js";
 import { isExtensionEnabled } from "../extension-toggle.js";
 import { actionReport } from "../ui/action-report.js";
 // Re-exported for the spawn suite.
@@ -210,6 +211,22 @@ export class SpawnCoordinator {
     // A stop the orchestrator ordered through stop_cowboy_agent still reports.
     if (stoppedByUser(spawn)) return;
     this.scheduleNudge(spawn.id);
+  }
+
+  /**
+   * Deliver the reports a start recovered from the branch (see
+   * result-reconciliation.ts): a run settled from its file is announced like any
+   * other settlement, and a report written after the recorded one arrives as the
+   * follow-up it is. Both take the ordinary filters, so a foreground run stays
+   * silent and a stop the user ordered stays quiet.
+   */
+  deliverReconciled(deliveries: readonly ReconciledDelivery[]): void {
+    for (const delivery of deliveries) {
+      const spawn = this.manager.getSpawn(delivery.spawnId);
+      if (!spawn) continue;
+      if (delivery.kind === "settled") this.onAgentComplete(spawn);
+      else this.onAgentFollowUp(spawn, delivery.deliverable);
+    }
   }
 
   dispose(): void {

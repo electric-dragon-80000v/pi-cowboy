@@ -352,6 +352,12 @@ interface AgentDisplayInfo {
 export interface AgentLaunchState {
   /** Absolute path of the child's report file. */
   resultFile: string;
+  /**
+   * The file mtime of the newest report this launch handed to the parent. A
+   * start compares the file against it to tell a report written while pi was
+   * closed from one already delivered; absent when nothing was delivered.
+   */
+  reportDeliveredAt?: number;
 }
 
 /**

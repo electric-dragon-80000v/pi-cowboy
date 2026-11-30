@@ -23,6 +23,13 @@
  *                   work tree (keeping it, with that reason, if it is dirty);
  *   - `forget`      nothing is left — leave a tombstone so no reload revives it.
  *
+ * A report outranks that end. A run whose process is gone may still have left its
+ * result file, and a parent acts on those words whether or not a pane survives:
+ * `result-reconciliation.ts` decides whether the file holds something undelivered,
+ * and such a record settles as the completion it was instead of an error or a
+ * tombstone. A record that ended already is asked the same question, because an
+ * agent can keep writing after its first report settled it.
+ *
  * What is worth attaching needs no separate set: the store itself is the set,
  * and the manager reads it from there (see `AgentManager.attachSpawns`). The
  * spawn's recorded lifecycle tells the session whether there is a process to
@@ -30,7 +37,8 @@
  *
  * A restore publishes nothing: the branch already holds what was just read, and
  * only a record whose restored shape differs (a demoted queue entry, a settled
- * one) is written back.
+ * one, a delivery stamped) is written back. A recovered report is not published
+ * either: it is handed to the caller, which sends it once it can.
  */
 
 import { createLogger } from "../logger.js";
@@ -40,7 +48,13 @@ import {
   type AgentLifecycleState,
   type AgentSpawn,
 } from "../types.js";
+import type { DeliverableReport } from "../subagent/deliverable.js";
 import type { AgentSpawnStore } from "./agent-spawn-store.js";
+import {
+  markReportDelivered,
+  settledWithReport,
+  type ReconciledDelivery,
+} from "./result-reconciliation.js";
 import type { SpawnJournal } from "./spawn-journal.js";
 import { spawnFromRecord, type SpawnRecord } from "./spawn-record.js";
 import type { Verdict } from "./spawn-verification.js";
@@ -59,6 +73,12 @@ export interface AdoptSpawnRecordsRequest {
   readonly store: AgentSpawnStore;
   /** How a restored record is checked. Production always has a multiplexer to ask. */
   readonly verdictOf: VerdictSource;
+  /** The report a record's file holds that the parent has not been shown. */
+  readonly owedReport: (
+    record: SpawnRecord,
+  ) => Promise<DeliverableReport | null>;
+  /** A report recovered here, for the caller to deliver once it can. */
+  onReportOwed?(delivery: ReconciledDelivery): void;
   /** Where a record that could not be restored is reported. */
   notify?(message: string, kind: "warning"): void;
 }
@@ -74,6 +94,8 @@ type Restored =
       readonly record: SpawnRecord;
       /** The branch does not yet hold this shape — the only reason a restore writes. */
       readonly writeBack: boolean;
+      /** Words the parent has not been shown, for delivery once the session can send. */
+      readonly delivery?: ReconciledDelivery;
     }
   /** A tombstone is owed: the record is over and nothing is materialised. */
   | { readonly kind: "dropped" };
@@ -143,12 +165,9 @@ async function decide(
       writeBack: true,
     };
   }
-  // Only an in-flight record has anything to verify: a settled or never-started
-  // one is already its own answer, and asking would let a verifier end it twice.
-  if (!isInFlight(record)) {
-    return { kind: "restored", record, writeBack: false };
-  }
-  return verifyInFlight(record, request, at);
+  if (isInFlight(record)) return verifyInFlight(record, request, at);
+  if (isSettled(record)) return reconcileSettled(record, request);
+  return { kind: "restored", record, writeBack: false };
 }
 
 /** An in-flight record: the one phase whose claim is still a claim. */
@@ -156,6 +175,56 @@ type InFlightRecord = SpawnRecord & { readonly lifecycle: SpawnedLifecycle };
 
 function isInFlight(record: SpawnRecord): record is InFlightRecord {
   return record.lifecycle.phase === "spawned";
+}
+
+/** An ended record: its outcome is its own answer, but its report may have grown. */
+type SettledRecord = SpawnRecord & {
+  readonly lifecycle: Extract<AgentLifecycleState, { phase: "settled" }>;
+};
+
+function isSettled(record: SpawnRecord): record is SettledRecord {
+  return record.lifecycle.phase === "settled";
+}
+
+/**
+ * A report this record left behind, turned into the settlement it becomes. The
+ * run is over either way; the report is what the parent acts on.
+ */
+async function recoverReport(
+  record: InFlightRecord,
+  request: AdoptSpawnRecordsRequest,
+  at: number,
+): Promise<Restored | null> {
+  const report = await request.owedReport(record);
+  if (report === null) return null;
+  return {
+    kind: "restored",
+    record: settledWithReport(record, report, at),
+    writeBack: true,
+    delivery: { kind: "settled", spawnId: record.id },
+  };
+}
+
+/**
+ * An ended record asked whether its file grew: a report newer than the one it
+ * settled on is work beyond the recorded result.
+ */
+async function reconcileSettled(
+  record: SettledRecord,
+  request: AdoptSpawnRecordsRequest,
+): Promise<Restored> {
+  const report = await request.owedReport(record);
+  if (report === null) return { kind: "restored", record, writeBack: false };
+  return {
+    kind: "restored",
+    record: markReportDelivered(record, report),
+    writeBack: true,
+    delivery: {
+      kind: "follow-up",
+      spawnId: record.id,
+      deliverable: report.content,
+    },
+  };
 }
 
 /** The verified half of `decide`, narrowed to the one phase it decides about. */
@@ -167,16 +236,21 @@ async function verifyInFlight(
   const verdict = await request.verdictOf(record);
   switch (verdict.kind) {
     case "adopt-live":
-      // A live run is only addressable when the record names the pane to reach it.
+      // The watching supervisor delivers whatever the file already holds.
       return {
         kind: "restored",
         record,
         writeBack: false,
       };
-    case "forget":
-      // The tombstone is the whole record's end; the apply pass writes it.
-      return { kind: "dropped" };
+    case "forget": {
+      // The run's environment is gone, but its words may not be: a report that was
+      // never delivered keeps the record instead of a tombstone.
+      const recovered = await recoverReport(record, request, at);
+      return recovered ?? { kind: "dropped" };
+    }
     case "settle": {
+      const recovered = await recoverReport(record, request, at);
+      if (recovered !== null) return recovered;
       const settled = settleRecord(
         record,
         record.lifecycle,
@@ -290,6 +364,9 @@ export async function adoptSpawnRecords(
       store.add(spawn);
       // One write per restore: the shape the branch does not already hold.
       if (restored.writeBack) journal.record(spawn);
+      if (restored.delivery !== undefined) {
+        request.onReportOwed?.(restored.delivery);
+      }
       reportSlugCollision(spawn, request);
     } catch (error) {
       // One unreadable record is one lost agent, never a lost session.

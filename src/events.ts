@@ -209,6 +209,9 @@ export function setupEventListeners(pi: ExtensionAPI): void {
     // still address the id the branch restored. Sends nothing and stops nothing —
     // this only attaches what the store already records.
     getManagerOrNull()?.attachSpawns();
+    // A report recovered from the branch had no coordinator to arrive through
+    // until the session was wired: deliver it now, on the ordinary path.
+    if (journal) getCoordinatorOrNull()?.deliverReconciled(journal.owedReports);
     // Awaited: one small clone (~100ms), and awaiting is what guarantees the
     // probe's `finally rm` runs — a fire-and-forget probe orphaned its
     // `.cow-probe-*` directory whenever a quick session exited mid-probe.
