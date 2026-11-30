@@ -1,3 +1,15 @@
+# [0.45.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.44.0...v0.45.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* **harness:** probe before resolve, carry launch env in opencode proof ([b72c115](https://github.com/electric-dragon-80000v/pi-cowboy/commit/b72c1158d071531c204ad68e4bba2d87ce0d9fef))
+
+
+### Features
+
+* **harness:** install shell-portable executable wrappers instead of shell functions ([b0aa0ba](https://github.com/electric-dragon-80000v/pi-cowboy/commit/b0aa0baaaef0033990d611ae3a357567bb5b5191))
+
 # [0.44.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.43.1...v0.44.0) (2026-11-29)
 
 
