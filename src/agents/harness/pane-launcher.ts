@@ -1,44 +1,53 @@
 /**
- * pane-launcher.ts — the pane-side preparation a harness performs: installing a
- * shell-function launcher into a pane, proving it landed, and proving whatever
- * else the harness's launch reads.
+ * pane-launcher.ts — the pane-side preparation a harness performs: staging an
+ * executable wrapper into the pane's `PATH` and proving it runs.
  *
- * A harness whose process must launch under a name the pane does not resolve by
- * itself installs that name as a shell function in the pane before the multiplexer
- * starts the agent. A multiplexer's `run` is fire-and-forget: it returns before the
- * shell has evaluated the command, so a run that arrives before the shell is at
- * its prompt is silently lost. The install is therefore define-then-verify,
- * retried within a bounded budget, and the verification reads the function back
- * rather than trusting the run that defined it. A harness whose pane state is
- * more than the function asks for that too, in `proof`: opencode's staged agent
- * definition is read back by the CLI, and nothing about the function proves it.
+ * A harness whose process must launch under a name the pane does not resolve
+ * by itself installs that name as an executable wrapper: a `#!/bin/sh` script
+ * staged at `<staging>/bin/<command>`, with the pane's `PATH` pointed at that
+ * directory so the multiplexer's command resolves to the wrapper rather than
+ * to a `PATH` binary. The wrapper runs under `/bin/sh` no matter which shell
+ * is interactive in the pane — a shell function definition (`pi() { ... }`)
+ * and its `typeset` read-back are POSIX-interactive-shell syntax that fish and
+ * nu reject, while executing a file by path works in every one of them.
  *
- * Only a short `. '<file>'` is ever typed. The launcher and the proof are
- * staged as files and sourced, because a long line typed into an interactive
- * line editor that is still starting or redrawing its prompt (zsh with a
- * themed prompt) arrives truncated — and a truncated definition leaves an open
- * quote, a continuation prompt, and a shell that swallows every line typed
- * after it.
+ * A multiplexer's `run` is fire-and-forget: it returns before the shell has
+ * evaluated the command, so a run that arrives before the shell is at its
+ * prompt is silently lost. The install is therefore define-then-verify,
+ * retried within a bounded budget, and the verification runs the wrapper
+ * rather than trusting the run that staged it. A harness whose pane state is
+ * more than the wrapper asks for that too, in `proof`: opencode's staged
+ * agent definition is read back by the CLI, and nothing about the wrapper
+ * proves it.
+ *
+ * Only short lines are ever typed. The wrapper and the proof are staged as
+ * files: the install types a `PATH` export plus a probe run, the proof types
+ * the wrapper's own path plus a proof flag. A long line typed into an
+ * interactive line editor that is still starting or redrawing its prompt (zsh
+ * with a themed prompt) arrives truncated — and a truncated definition leaves
+ * an open quote, a continuation prompt, and a shell that swallows every line
+ * typed after it.
  *
  * Nothing here knows which harness is installing: the command name, the
- * launcher body, the tokens and the proof belong to the caller. The pane is
- * reached through the multiplexer's `PaneControl` — never a multiplexer's own client —
- * so the same install runs under any multiplexer that offers the surface and no
- * harness holds the control-plane API.
+ * wrapper body, the tokens and the proof belong to the caller. The pane is
+ * reached through the multiplexer's `PaneControl` — never a
+ * multiplexer's own client — so the same install runs under any
+ * multiplexer that offers the surface and no harness holds the control-plane
+ * API.
  */
 
 import path from "node:path";
 import type { PaneControl } from "../agent-host.js";
 import {
   ensureResultDir,
-  writeResultFile,
+  writeExecutableFile,
 } from "../result-file-permissions.js";
 import { sleep } from "../../utils.js";
 
 /**
- * A value as one POSIX shell word: single quotes around it, and the `'\''`
+ * A value as one POSIX shell word: single quotes around it, and the `'\\''`
  * dance for any single quote inside. Every path a harness passes is its own
- * staging path, but a launcher is a shell command typed into the pane, so the
+ * staging path, but a wrapper is a shell script evaluated by `/bin/sh`, so the
  * value is quoted rather than trusted.
  */
 export function singleQuoteShellWord(value: string): string {
@@ -46,21 +55,28 @@ export function singleQuoteShellWord(value: string): string {
 }
 
 /**
- * A launcher body that runs with the launch's staged variables, or the body
+ * A wrapper body that runs with the launch's staged variables, or the body
  * unchanged for a launch that carries none.
  *
- * The values stay in the file (see launch-env.ts): interpolating them here
- * would put them on the command line kept in the pane's scrollback. The body
- * runs in a subshell, because sourcing modifies the environment of the shell that
- * reads the file and the pane's interactive shell must preserve its own environment
- * after the agent exits. `&&` keeps a launch from starting without the variables
- * it was configured with — an unreadable file stops the command instead of quietly
- * launching an unconfigured agent.
+ * The values stay in the file (see launch-env.ts): interpolating them into the
+ * wrapper would put them in a file the pane runs, but the wrapper itself is
+ * already owner-only — what matters is they never cross the pane's command
+ * line into scrollback. The body runs in a subshell, because sourcing modifies
+ * the environment of the shell that reads the file and the wrapper's own
+ * shell is thrown away on `exec` anyway; `&&` keeps a launch from starting
+ * without the variables it was configured with — an unreadable file stops the
+ * command instead of quietly launching an unconfigured agent.
  */
 export function launchEnvBody(envFile: string | null, body: string): string {
   if (envFile === null) return body;
   return `( . ${singleQuoteShellWord(envFile)} && { ${body}; } )`;
 }
+
+/** Flag that makes a staged wrapper print its ready marker and exit. */
+export const LAUNCHER_PROBE_FLAG = "--cowboy-probe";
+
+/** Flag that makes a staged wrapper run its proof body and exit. */
+export const LAUNCHER_PROOF_FLAG = "--cowboy-proof";
 
 /** Bounded install attempts: a `run` before the shell is at its prompt is silently lost. */
 const INSTALL_MAX_ATTEMPTS = 5;
@@ -69,48 +85,65 @@ const INSTALL_RETRY_DELAY_MS = 250;
 
 export interface PaneLauncherSpec {
   /**
-   * Where the launcher is staged for the pane to source — a path inside the
-   * spawn's own staging directory, visible from the pane. The proof, when the
-   * spec carries one, is staged beside it (see `proofFileFor`).
+   * Where the wrapper is staged — a path inside the spawn's own `bin/`
+   * staging directory, visible from the pane. The pane's `PATH` is pointed
+   * at its directory, so the shadowed command resolves to it.
    */
   readonly file: string;
   /**
-   * The command the multiplexer types into the pane — the harness's `agentMultiplexerKind`.
-   * The install defines a shell function under this name, so the command the
-   * multiplexer runs resolves to this launcher instead of to a PATH binary.
+   * The command the multiplexer types into the pane — the harness's
+   * `agentMultiplexerKind`. The install points the pane's `PATH` at the
+   * wrapper's directory and probes this name, so the command the
+   * multiplexer runs resolves to this wrapper instead of to a `PATH` binary.
    */
   readonly commandName: string;
   /**
-   * The shell body after the function name — how the launcher runs its
-   * process. The install terminates it, so it carries no trailing `;` of its
-   * own.
+   * The real binary the wrapper hands the launch to: the name the wrapper
+   * resolves on the pane's `PATH`, skipping the wrapper itself. Differs
+   * from `commandName` for a harness whose binary is not named `pi` (pig's
+   * wrapper shadows `pi` and hands to `pig`); equal to it for a harness that
+   * shadows its own binary.
    */
-  readonly body: string;
+  readonly binary: string;
   /**
-   * Signature carried by the launcher so verification can prove the function in
-   * the pane is this launcher rather than another one's. A comment would be
-   * stripped when the shell stores the definition, so it rides as an inert `:`
-   * command.
+   * The wrapper's launch lines after the preamble: the harness's own
+   * exports and the `exec "$COWBOY_REAL" ...` that hands the launch to the
+   * real binary. Runs under `/bin/sh`, so only POSIX shell syntax belongs
+   * here — never interactive-shell syntax (`typeset`, `export` is fine).
+   * `"$COWBOY_REAL"` is set by the preamble to the real binary's path.
+   */
+  readonly script: string;
+  /**
+   * Signature carried by the wrapper, so a reader of the staged file can tell
+   * which launcher staged it. A comment, because the file is read as a file —
+   * nothing about a comment survives in a shell the way `:` did in a function.
    */
   readonly signature: string;
-  /** Token the staged read-back echoes once the launcher body is confirmed. */
+  /** Token the wrapper prints for the probe flag once it runs. */
   readonly readyMarker: string;
   /**
-   * The launch state past the launcher itself, proven once the launcher has
-   * landed — for a harness whose pane reads something the function alone does
-   * not prove. Absent when the function is the whole of the state.
+   * The launch state past the wrapper itself, proven once the wrapper has
+   * landed — for a harness whose pane reads something the wrapper alone does
+   * not prove. Absent when the wrapper is the whole of the state.
    */
   readonly proof?: PaneProof;
 }
 
 /**
- * One command the pane runs and the output it must print, run through the
- * launcher and its environment. The failure message is the caller's: only the
- * caller knows what a missing answer means for its launch.
+ * One proof the wrapper runs and the output it must print, run through the
+ * wrapper's own proof flag. The failure message is the caller's: only
+ * the caller knows what a missing answer means for its launch.
  */
 export interface PaneProof {
-  readonly command: string;
-  /** Output the command must print; the pane's output is searched for it. */
+  /**
+   * The `sh` body the wrapper runs in proof mode, after the preamble has
+   * resolved `"$COWBOY_REAL"`. Must print `output` on success. Runs under
+   * `/bin/sh` inside the wrapper — never typed into the pane — so `&&`
+   * chains, pipes and `command -v` belong here, not on the pane's command
+   * line.
+   */
+  readonly body: string;
+  /** Output the pane's output must contain; the wrapper's proof prints it. */
   readonly output: string;
   /** Budget for the output to appear (ms). */
   readonly timeoutMs: number;
@@ -118,54 +151,117 @@ export interface PaneProof {
   readonly failure: string;
 }
 
-/**
- * Split a marker with a `""` so that only the shell's evaluation of a command —
- * not an echo of the command's own text, which `wait-output` also sees —
- * produces the contiguous token. A sourced file is echoed too when the pane's
- * shell runs with `verbose` set.
- */
-export function splitMarker(marker: string): string {
-  const at = marker.indexOf("_");
-  return at === -1
-    ? marker
-    : `${marker.slice(0, at + 1)}""${marker.slice(at + 1)}`;
-}
-
-/** The file a launcher's proof is staged in, beside the launcher itself. */
-export function proofFileFor(launcherFile: string): string {
-  return `${launcherFile}.proof`;
-}
-
-/** The one line typed into the pane to run a staged file in the pane's own shell. */
-export function sourceCommand(file: string): string {
-  return `. ${singleQuoteShellWord(file)}`;
-}
+/** A name safe to type into the pane unquoted and to match as a file. */
+const BARE_COMMAND = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 /**
- * The staged launcher: the function definition, then its read-back. Sourcing
- * it defines the function in the pane's shell and prints the ready marker only
- * when the function the shell now holds carries this launcher's signature.
+ * The preamble every staged wrapper carries: the probe that prints the ready
+ * marker, then the `PATH` search that resolves the real binary into
+ * `"$COWBOY_REAL"`, skipping the wrapper itself. The search is a loop rather
+ * than a baked absolute path so the pane's `PATH` stays the authority on
+ * which binary runs — the parent's view of `PATH` need not match the
+ * pane's — and rather than `command <binary>`, which would resolve to the
+ * wrapper itself now that its directory is first on `PATH`.
  *
- * The read-back matches the signature rather than asking the shell what the
- * name is (`type <fn>`), because that wording varies by shell (`is a function`
- * in bash, `is a shell function` in zsh).
+ * The variable rides under the reserved `COWBOY_` prefix so no spawn
+ * environment file can override it (see `isUniversalReservedEnvVar`).
+ */
+function wrapperProbeLine(spec: PaneLauncherSpec): string {
+  return `if [ "x$1" = "x${LAUNCHER_PROBE_FLAG}" ]; then echo ${singleQuoteShellWord(spec.readyMarker)}; exit 0; fi`;
+}
+
+function wrapperResolveLines(spec: PaneLauncherSpec): string[] {
+  const self = singleQuoteShellWord(spec.file);
+  return [
+    'COWBOY_REAL=""',
+    'COWBOY_SEARCH="$PATH:"',
+    'while [ -n "$COWBOY_SEARCH" ]; do',
+    '  COWBOY_DIR="${COWBOY_SEARCH%%:*}"',
+    '  COWBOY_SEARCH="${COWBOY_SEARCH#*:}"',
+    '  if [ -z "$COWBOY_DIR" ]; then COWBOY_DIR="."; fi',
+    `  COWBOY_CANDIDATE="$COWBOY_DIR/${spec.binary}"`,
+    `  if [ -f "$COWBOY_CANDIDATE" ] && [ -x "$COWBOY_CANDIDATE" ] && [ "$COWBOY_CANDIDATE" != ${self} ]; then`,
+    '    COWBOY_REAL="$COWBOY_CANDIDATE"',
+    "    break",
+    "  fi",
+    "done",
+  ];
+}
+
+function wrapperRequireLine(spec: PaneLauncherSpec): string {
+  const self = singleQuoteShellWord(spec.file);
+  return `if [ -z "$COWBOY_REAL" ]; then echo "cowboy: no ${spec.binary} on PATH outside ${self}" >&2; exit 127; fi`;
+}
+
+/**
+ * The staged wrapper: a `#!/bin/sh` script whose probe prints the ready
+ * marker, whose optional proof runs the caller's proof body, and whose
+ * launch hands the pane's arguments to the real binary. The probe proves
+ * the wrapper is staged, executable, and reached through the pane's
+ * `PATH` — the typed probe names the shadowed command, not the file, so only
+ * a landed `PATH` export can answer it.
  */
 export function launcherScript(spec: PaneLauncherSpec): string {
-  return [
-    `${spec.commandName}() { : "${spec.signature}"; ${spec.body}; }`,
-    `typeset -f ${spec.commandName} 2>/dev/null | grep -q "${spec.signature}" && echo ${splitMarker(spec.readyMarker)}`,
-    "",
-  ].join("\n");
+  if (!BARE_COMMAND.test(spec.commandName)) {
+    throw new Error(
+      `cowboy launcher: refusing to stage under the command name ${JSON.stringify(spec.commandName)}`,
+    );
+  }
+  if (!BARE_COMMAND.test(spec.binary)) {
+    throw new Error(
+      `cowboy launcher: refusing to resolve the binary name ${JSON.stringify(spec.binary)}`,
+    );
+  }
+  // The resolve runs before the proof so a proof that reaches the real
+  // binary reads it through `"$COWBOY_REAL"`, but the require stays after
+  // the proof: a proof whose body never touches the binary (an `echo` of a
+  // staged marker) answers the same with no binary on PATH, so a unit test
+  // of the proof mode needs no real binary. Only the launch requires one.
+  const lines = [
+    "#!/bin/sh",
+    `# ${spec.signature}`,
+    wrapperProbeLine(spec),
+    ...wrapperResolveLines(spec),
+  ];
+  if (spec.proof !== undefined) {
+    lines.push(
+      `if [ "x$1" = "x${LAUNCHER_PROOF_FLAG}" ]; then ${spec.proof.body}; exit $?; fi`,
+    );
+  }
+  lines.push(wrapperRequireLine(spec), spec.script, "");
+  return lines.join("\n");
 }
 
 /**
- * Stage the launcher, source it in the pane until the marker proves the body
- * is there, then prove whatever else the caller asked for. Throws when the
- * pane never takes the launcher, or when the proof's output never appears.
+ * The one line typed into the pane to install the wrapper: point the
+ * pane's `PATH` at the wrapper's directory, then run the shadowed
+ * command's probe. Only POSIX `export` is typed: it is the whole install in
+ * every POSIX shell and in fish 4+, which answers `export` itself — while a
+ * fish-style `set -gx` line would be worse than useless in zsh, where it
+ * enables tracing and replaces the shell's positional parameters instead of
+ * failing. A shell that understands neither (nu, older fish) fails the probe
+ * loudly instead of launching an unshadowed binary.
+ */
+export function installCommand(spec: PaneLauncherSpec): string {
+  const dir = singleQuoteShellWord(path.dirname(spec.file));
+  return `export PATH=${dir}:"$PATH"; ${spec.commandName} ${LAUNCHER_PROBE_FLAG}`;
+}
+
+/** The one line typed into the pane to run the wrapper's proof: its own path, no shell syntax. */
+export function proofCommand(spec: PaneLauncherSpec): string {
+  return `${singleQuoteShellWord(spec.file)} ${LAUNCHER_PROOF_FLAG}`;
+}
+
+/**
+ * Stage the wrapper, point the pane's `PATH` at it until the probe marker
+ * proves the shadowed command answers, then run whatever proof the caller
+ * asked for. Throws when the pane never takes the wrapper, or when the
+ * proof's output never appears.
  *
- * Sourcing is idempotent, so a retry that lands after an earlier attempt only
- * redefines the same function. Only the install is retried: a proof that
- * failed is a statement about the launch, not about a lost run.
+ * Re-pointing `PATH` is idempotent, so a retry that lands after an earlier
+ * attempt only prepends the same directory again. Only the install is
+ * retried: a proof that failed is a statement about the launch, not about a
+ * lost run.
  */
 export async function installPaneLauncher(
   pane: PaneControl,
@@ -173,8 +269,8 @@ export async function installPaneLauncher(
   spec: PaneLauncherSpec,
 ): Promise<void> {
   ensureResultDir(path.dirname(spec.file));
-  writeResultFile(spec.file, launcherScript(spec));
-  const install = sourceCommand(spec.file);
+  writeExecutableFile(spec.file, launcherScript(spec));
+  const install = installCommand(spec);
 
   for (let attempt = 1; attempt <= INSTALL_MAX_ATTEMPTS; attempt++) {
     await pane.run(paneId, install);
@@ -187,12 +283,7 @@ export async function installPaneLauncher(
       )
     ) {
       if (spec.proof !== undefined) {
-        await requirePaneProof(
-          pane,
-          paneId,
-          proofFileFor(spec.file),
-          spec.proof,
-        );
+        await requirePaneProof(pane, paneId, spec);
       }
       return;
     }
@@ -219,18 +310,18 @@ async function panePrinted(
 }
 
 /**
- * Run the caller's proof through the pane's launcher and wait for its output.
- * The command is staged and sourced, so it runs in the shell that holds the
- * launcher and its environment without being typed at length.
+ * Run the caller's proof through the staged wrapper and wait for its
+ * output. The wrapper is run by its own path, so the proof runs in the shell
+ * that will run the launch, whatever is interactive in the pane.
  */
 async function requirePaneProof(
   pane: PaneControl,
   paneId: string,
-  file: string,
-  proof: PaneProof,
+  spec: PaneLauncherSpec,
 ): Promise<void> {
-  writeResultFile(file, `${proof.command}\n`);
-  await pane.run(paneId, sourceCommand(file));
+  const proof = spec.proof;
+  if (proof === undefined) return;
+  await pane.run(paneId, proofCommand(spec));
   try {
     await pane.waitForOutput(paneId, proof.output, proof.timeoutMs);
   } catch {

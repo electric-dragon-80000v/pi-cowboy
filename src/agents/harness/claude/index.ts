@@ -29,7 +29,7 @@ import * as path from "node:path";
 import { commandPath } from "../../../infrastructure/exec-path.js";
 import {
   expandTilde,
-  subagentLauncherFileFor,
+  subagentLauncherBinDirFor,
   subagentTokenFor,
 } from "../../../paths.js";
 import type {
@@ -135,8 +135,9 @@ export function spawnCredentialStore(platform: NodeJS.Platform): string {
  * `grep` + `mv` are POSIX-portable where `sed -i` is not, and a failed trim
  * leaves the file untouched (loud helper error) rather than half-edited.
  *
- * Bare `claude` keeps the pane's `PATH` the authority on which binary runs,
- * and `command` bypasses this very function. The `$(cat …)` expansion is what
+ * `"$COWBOY_REAL"` is the binary the wrapper preamble resolved on the pane's
+ * `PATH` past the wrapper itself, so the pane's `PATH` stays the authority on
+ * which binary runs. The `$(cat …)` expansion is what
  * delivers a multi-line task: herdr encodes the argv it types and refuses
  * multi-line arguments, but this expansion happens inside the pane's shell,
  * past that encoding, as one word of the launched command. The `--` before it
@@ -161,7 +162,7 @@ function launcherBody(
 ): string {
   const settings = singleQuote(claudeSettingsFile(configDir));
   const trimmed = singleQuote(`${claudeSettingsFile(configDir)}.tmp`);
-  const session = `command claude --session-id ${singleQuote(sessionId)} "$@"`;
+  const session = `exec "$COWBOY_REAL" --session-id ${singleQuote(sessionId)} "$@"`;
   // No task, no positional prompt — and no `--` to introduce one.
   const command =
     taskFile === null
@@ -187,22 +188,18 @@ function singleQuote(value: string): string {
 }
 
 /**
- * The proof that the pane can launch what prepare staged, read back through
- * the shell that will run it.
+ * The proof that the pane can launch what prepare staged, run inside the
+ * wrapper's own proof mode.
  *
- * `command -v` (not `claude --version`) proves the binary resolves on the
+ * `command -v` (not `claude --version`) proves the name resolves on the
  * pane's `PATH` — which need not match the parent's — without booting the CLI
- * into a networked update check. The lookup runs past an `unset -f` in a
- * subshell because `command -v` resolves functions before `PATH`: without it
- * the check would pass on the launcher this install just defined, even with
- * no binary anywhere, and the failure below could never fire. The subshell
- * keeps the installed launcher intact for the launch that follows. The
- * `test -r` checks prove the staged settings and, when the launch carries
- * one, the task file the launcher names are visible from the pane; without
- * them the TUI would park at its onboarding or trust dialog, which nothing in
- * the argv or exit status reports. The marker is broken with a `""` so only
- * the shell's evaluation of the command — not an echo of the command's text,
- * which `wait-output` also sees — produces the contiguous token.
+ * into a networked update check; resolving to the wrapper itself still proves
+ * the shadow the launch runs through. The `test -r` checks prove the staged
+ * settings and, when the launch carries one, the task file the wrapper names
+ * are visible from the pane; without them the TUI would park at its onboarding
+ * or trust dialog, which nothing in the argv or exit status reports. The typed
+ * proof command names only the wrapper's path, so the pane's echo of it can
+ * never produce the token.
  */
 function stagedProof(configDir: string, taskFile: string | null): PaneProof {
   const settingsCheck = `test -r ${singleQuote(claudeSettingsFile(configDir))}`;
@@ -213,7 +210,7 @@ function stagedProof(configDir: string, taskFile: string | null): PaneProof {
       ? `the settings ${claudeSettingsFile(configDir)}`
       : `the settings ${claudeSettingsFile(configDir)}, the task ${taskFile}`;
   return {
-    command: `${settingsCheck}${taskCheck} && (unset -f ${CLAUDE_COMMAND}; command -v ${CLAUDE_COMMAND} >/dev/null) && echo CLAUDE_""STAGED`,
+    body: `${settingsCheck}${taskCheck} && command -v ${CLAUDE_COMMAND} >/dev/null && echo ${STAGED_MARKER}`,
     output: STAGED_MARKER,
     timeoutMs: STAGED_PROOF_TIMEOUT_MS,
     failure: `failed to prepare the pane: the pane never proved it can see the staged claude state — ${staged}, or the claude binary on its PATH. The agent did not start.`,
@@ -310,9 +307,13 @@ export const claudeHarness: Harness<ClaudeLaunchRequest> = {
       cwd,
     });
     await installPaneLauncher(pane, paneId, {
-      file: subagentLauncherFileFor(launch.subagentId),
+      file: path.join(
+        subagentLauncherBinDirFor(launch.subagentId),
+        CLAUDE_COMMAND,
+      ),
       commandName: CLAUDE_COMMAND,
-      body: launcherBody(
+      binary: CLAUDE_COMMAND,
+      script: launcherBody(
         configDir,
         sessionId,
         launch.taskFile,

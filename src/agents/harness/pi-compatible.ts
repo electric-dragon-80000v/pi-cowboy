@@ -4,7 +4,7 @@
  *
  * herdr types the canonical name `pi` into the pane, so a harness whose binary
  * is not named `pi` must point the pane's `pi` at its own binary before herdr
- * starts the agent. That shell trick is identical for every such harness, so
+ * starts the agent. That wrapper is identical for every such harness, so
  * this factory builds one from a binary name, a signature that proves which
  * launcher landed — the install itself is pane-launcher.ts's — and the session
  * store its binary writes, which is the whole of what a handover needs from it
@@ -13,8 +13,9 @@
  * the store vary per binary.
  */
 
+import path from "node:path";
 import { commandPath } from "../../infrastructure/exec-path.js";
-import { subagentLauncherFileFor, subagentTokenFor } from "../../paths.js";
+import { subagentLauncherBinDirFor, subagentTokenFor } from "../../paths.js";
 import {
   type Harness,
   type HarnessListModels,
@@ -104,12 +105,12 @@ export interface PiCompatibleSpec {
 /**
  * Build the harness for one pi-compatible binary.
  *
- * The launcher runs the binary as a child of the pane's shell rather than via
- * `exec`: replacing the shell would make the pane close when the binary exits,
- * and the pane must outlive the process (only cleanup closes a pane it created).
- * A multiplexer that must recognize the forwarded binary sets the identity
- * variable its detection needs before it starts the agent; this factory names
- * only the kind and stays free of any multiplexer's vocabulary.
+ * The wrapper hands the launch to the binary via `exec`: the script process
+ * becomes the binary, which is what herdr's pi screen detects, and the pane
+ * itself outlives the process (only cleanup closes a pane it created). The
+ * wrapper exports the identity variable herdr's pi screen reads, so no
+ * multiplexer-specific `export` is ever typed into the pane; this factory
+ * names only the kind and stays free of any multiplexer's vocabulary.
  *
  * The launcher is installed under the name the multiplexer types into the pane,
  * `pi`, so the pane's `pi` forwards to this binary whatever it is called.
@@ -153,9 +154,13 @@ export function createPiCompatibleHarness(
       launch,
     }: HarnessPrepareRequest<PiFamilyLaunchRequest>): Promise<void> {
       await installPaneLauncher(pane, paneId, {
-        file: subagentLauncherFileFor(launch.subagentId),
+        file: path.join(subagentLauncherBinDirFor(launch.subagentId), "pi"),
         commandName: "pi",
-        body: launchEnvBody(launch.envFile, `${spec.binary} "$@"`),
+        binary: spec.binary,
+        script: [
+          "export HERDR_AGENT=pi",
+          launchEnvBody(launch.envFile, 'exec "$COWBOY_REAL" "$@"'),
+        ].join("\n"),
         signature: spec.signature,
         readyMarker: spec.readyMarker,
       });

@@ -117,43 +117,28 @@ function agentIn(workspaceId: string, paneId: string) {
 }
 
 describe("start", () => {
-  it("sets herdr's pi identity in the pane before the agent starts", async () => {
-    const host = createHerdrRuntime({} as ExtensionAPI).host;
+  it.each(["pi", "claude"] as const)(
+    "leaves the pane alone for kind %s: the kind-pi wrapper carries herdr's pi identity itself",
+    async (agentMultiplexerKind) => {
+      const host = createHerdrRuntime({} as ExtensionAPI).host;
 
-    await host.start(REF, {
-      name: REF.name,
-      piArgs: ["--model", "m"],
-      agentMultiplexerKind: "pi",
-    });
+      await host.start(REF, {
+        name: REF.name,
+        piArgs: ["--model", "m"],
+        agentMultiplexerKind,
+      });
 
-    expect(runInPaneMock).toHaveBeenCalledWith(
-      expect.anything(),
-      "w1:p2",
-      "export HERDR_AGENT=pi",
-    );
-    expect(runInPaneMock.mock.invocationCallOrder[0]).toBeLessThan(
-      startAgentMock.mock.invocationCallOrder[0]!,
-    );
-    expect(startAgentMock).toHaveBeenCalledWith(expect.anything(), {
-      name: REF.name,
-      paneId: "w1:p2",
-      piArgs: ["--model", "m"],
-      agentMultiplexerKind: "pi",
-    });
-  });
-
-  it("leaves the pane alone for a kind herdr detects on its own", async () => {
-    const host = createHerdrRuntime({} as ExtensionAPI).host;
-
-    await host.start(REF, {
-      name: REF.name,
-      piArgs: [],
-      agentMultiplexerKind: "claude",
-    });
-
-    expect(runInPaneMock).not.toHaveBeenCalled();
-    expect(startAgentMock).toHaveBeenCalledTimes(1);
-  });
+      // No `export HERDR_AGENT=pi` is typed: interactive-shell syntax belongs
+      // to no one dialect, so the staged wrapper exports it for the child.
+      expect(runInPaneMock).not.toHaveBeenCalled();
+      expect(startAgentMock).toHaveBeenCalledWith(expect.anything(), {
+        name: REF.name,
+        paneId: "w1:p2",
+        piArgs: ["--model", "m"],
+        agentMultiplexerKind,
+      });
+    },
+  );
 });
 
 describe("guarded pane submission", () => {

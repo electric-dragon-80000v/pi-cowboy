@@ -49,6 +49,7 @@
  * where the export reads.
  */
 
+import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 import { commandPath } from "../../infrastructure/exec-path.js";
@@ -58,7 +59,7 @@ import type {
   HarnessPrepareRequest,
   ModelEntry,
 } from "../harness.js";
-import { subagentLauncherFileFor } from "../../paths.js";
+import { subagentLauncherBinDirFor } from "../../paths.js";
 import {
   CODEX_HOME_ENV_VAR,
   codexHomeDirectory,
@@ -91,25 +92,29 @@ const CODEX_PROVIDER = "openai";
 const CODEX_KEY_PREFIX = `${CODEX_PROVIDER}/`;
 
 /**
- * The launcher body: the real binary with the pane's own arguments, then the
+ * The wrapper body: the real binary with the pane's own arguments, then the
  * task as the positional prompt the TUI starts its session with. A launch
  * with no task passes no positional prompt, so the TUI opens idle.
  *
- * Bare `codex` keeps the pane's `PATH` the authority on which binary runs,
- * and `command` bypasses this very function. The substitution is
- * double-quoted, so the task text is one argument whatever whitespace it
- * holds, and it is never re-expanded: the shell expands `$(cat …)` once, and
- * the task's own `$`, backticks and quotes ride literally. The task content
- * never crosses herdr's single-line argv encoder — only the file path does.
+ * `"$COWBOY_REAL"` is the binary the wrapper preamble resolved on the
+ * pane's `PATH` past the wrapper itself, so the pane's `PATH` stays the
+ * authority on which binary runs. The substitution is double-quoted, so the
+ * task text is one argument whatever whitespace it holds, and it is never
+ * re-expanded: the shell expands `$(cat …)` once, and the task's own `$`,
+ * backticks and quotes ride literally. The task content never crosses herdr's
+ * single-line argv encoder — only the file path does.
  *
- * The launch's own variables arrive the same way: a staged file the body
+ * The launch's own variables arrive the same way: a staged file the wrapper
  * sources, so the values never reach the typed command line.
  */
-function launcherBody(taskFile: string | null, envFile: string | null): string {
+function launcherScript(
+  taskFile: string | null,
+  envFile: string | null,
+): string {
   const command =
     taskFile === null
-      ? `command codex "$@"`
-      : `command codex "$@" "$(cat ${singleQuoteShellWord(taskFile)})"`;
+      ? 'exec "$COWBOY_REAL" "$@"'
+      : `exec "$COWBOY_REAL" "$@" "$(cat ${singleQuoteShellWord(taskFile)})"`;
   return launchEnvBody(envFile, command);
 }
 
@@ -375,9 +380,13 @@ export const codexHarness: Harness<CodexLaunchRequest> = {
     launch,
   }: HarnessPrepareRequest<CodexLaunchRequest>): Promise<void> {
     await installPaneLauncher(pane, paneId, {
-      file: subagentLauncherFileFor(launch.subagentId),
+      file: path.join(
+        subagentLauncherBinDirFor(launch.subagentId),
+        CODEX_COMMAND,
+      ),
       commandName: CODEX_COMMAND,
-      body: launcherBody(launch.taskFile, launch.envFile),
+      binary: CODEX_COMMAND,
+      script: launcherScript(launch.taskFile, launch.envFile),
       signature: LAUNCHER_SIGNATURE,
       readyMarker: LAUNCHER_READY_MARKER,
     });
