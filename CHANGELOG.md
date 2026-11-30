@@ -1,3 +1,11 @@
+## [0.45.1](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.45.0...v0.45.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* template layering improvements ([48f7aed](https://github.com/electric-dragon-80000v/pi-cowboy/commit/48f7aed751dea1aa6312d0718222efd63d12587c))
+* **ui:** close the spawn menu once the prompt answers ([935cbc4](https://github.com/electric-dragon-80000v/pi-cowboy/commit/935cbc4adb755d26eba83cd2878b52488cd33ee1))
+
 # [0.45.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.44.0...v0.45.0) (2026-11-30)
 
 
