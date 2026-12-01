@@ -1446,8 +1446,8 @@ describe("buildLaunchPlan — env overrides", () => {
       id: "codex-work",
       displayName: "Codex (work)",
       base: "codex",
-      // The variant's own home is a name codex reserves; the base inherits its
-      // own from this process, and the variant's value is what its child must get.
+      // The variant's own home is a name codex reserves; the base inherits its own
+      // from this process, and the variant's value is what its child must get.
       env: () => ({ CODEX_HOME: "/variant/home", VARIANT_FLAG: "1" }),
     });
     const { cwd, notify } = setup(makeAgent({ harnessType: "codex-work" }));

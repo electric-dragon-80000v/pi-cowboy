@@ -56,6 +56,7 @@ afterEach(async () => {
   delete globals.__fixtureDisposed;
   delete globals.__disposeGate;
   delete globals.__fixtureDerivation;
+  delete globals.__lateApi;
 });
 
 /** An installed plugin package whose entry is the given ESM source. */
@@ -95,6 +96,13 @@ export default function (api) {
   return () => {
     globalThis.__fixtureDisposed = (globalThis.__fixtureDisposed ?? 0) + 1;
   };
+}
+`;
+
+/** A plugin that keeps its api, so a test can call it after the load is torn down. */
+const LATE_PLUGIN = `
+export default (api) => {
+  globalThis.__lateApi = api;
 }
 `;
 
@@ -245,6 +253,40 @@ describe("createPluginLoader", () => {
     // A clean registry means the reload is a first registration, not a duplicate.
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it("refuses a registration that arrives after its load was torn down", async () => {
+    discoverMock.mockResolvedValue([pluginPackage("late-pkg", LATE_PLUGIN)]);
+    const notify = vi.fn();
+    const plugins = session();
+
+    loaded = await plugins.load(PI, process.cwd(), notify);
+    await loaded.dispose();
+
+    // The api outlived its load: its undo list is already drained, so the
+    // registration would outlive the load rather than be undone with it.
+    const api = (globalThis as Record<string, unknown>).__lateApi as {
+      registerHarness(harness: unknown): boolean;
+    };
+    const accepted = api.registerHarness({
+      id: "late-harness",
+      displayName: "Late",
+      agentMultiplexerKind: "late",
+      availability: () => ({ status: "available" }),
+      prepare: async () => {},
+      buildArgs: () => [],
+      teardown: async () => {},
+      listModels: async () => ({ kind: "listed", entries: [] }),
+      stop: async () => {},
+      steer: async () => ({ kind: "submitted" }),
+    });
+
+    expect(accepted).toBe(false);
+    expect(plugins.harnesses.get("late-harness")).toBeUndefined();
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringContaining("after its load was torn down"),
+      "warning",
+    );
   });
 
   it("disposes idempotently, so a convergent reload cannot run a disposer twice", async () => {

@@ -212,36 +212,25 @@ describe("guarded pane submission", () => {
     }
   });
 
-  it("carries the escape sequence a TUI needs before it takes input", async () => {
-    vi.useFakeTimers();
-    try {
-      runHerdrMock
-        .mockResolvedValueOnce({
-          process_info: { foreground_processes: [{ pid: 13 }] },
-        })
-        .mockResolvedValueOnce(undefined)
-        .mockResolvedValueOnce({
-          process_info: { foreground_processes: [{ pid: 13 }] },
-        })
-        .mockResolvedValueOnce(undefined);
-      const pane = createHerdrRuntime({} as ExtensionAPI).pane;
-      const result = pane.submit!(
-        "w1:p2",
-        "\u001b[Ihello",
-        13,
-        new AbortController().signal,
-      );
-      await vi.advanceTimersByTimeAsync(1000);
-      await result;
-      expect(runHerdrMock.mock.calls.map((call) => call[1])).toContainEqual([
-        "pane",
-        "send-text",
-        "w1:p2",
-        "\u001b[Ihello",
-      ]);
-    } finally {
-      vi.useRealTimers();
-    }
+  it("refuses a focus report fused into the message: use focusPane", async () => {
+    runHerdrMock.mockResolvedValue(undefined);
+    const pane = createHerdrRuntime({} as ExtensionAPI).pane;
+    await expect(
+      pane.submit!("w1:p2", "\u001b[Ihello", 13, new AbortController().signal),
+    ).rejects.toThrow(/control characters/);
+    expect(runHerdrMock).not.toHaveBeenCalled();
+  });
+
+  it("writes literal pane text with no Enter", async () => {
+    const pi = {} as ExtensionAPI;
+    runHerdrMock.mockResolvedValue(undefined);
+    await createHerdrRuntime(pi).pane.sendText!("w1:p2", "\u001b[I");
+    expect(runHerdrMock).toHaveBeenCalledTimes(1);
+    expect(runHerdrMock).toHaveBeenCalledWith(
+      pi,
+      ["pane", "send-text", "w1:p2", "\u001b[I"],
+      { timeoutMs: 15_000 },
+    );
   });
 
   it("carries a multi-line message as one submission", async () => {
@@ -289,6 +278,20 @@ describe("guarded pane submission", () => {
       pane.submit!("w1:p2", "hello\rworld", 13, new AbortController().signal),
     ).rejects.toThrow(/control characters/);
     expect(runHerdrMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("createHerdrRuntime pane.focusPane", () => {
+  it("reports terminal focus in its own write, without touching the window", async () => {
+    const pi = {} as unknown as ExtensionAPI;
+    runHerdrMock.mockResolvedValue(undefined);
+    await createHerdrRuntime(pi).pane.focusPane!("w1:p2");
+    expect(runHerdrMock).toHaveBeenCalledWith(
+      pi,
+      ["pane", "send-text", "w1:p2", "\u001b[I"],
+      { timeoutMs: 15_000 },
+    );
+    expect(focusTabMock).not.toHaveBeenCalled();
   });
 });
 

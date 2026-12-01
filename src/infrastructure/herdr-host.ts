@@ -538,12 +538,19 @@ function createHerdrPane(pi: ExtensionAPI): PaneControl {
       );
     },
     // The pane surface's raw writer: literal bytes to the pane's foreground
-    // process, no Enter and no key translation. A harness that must report a
-    // terminal sequence first (a TUI that ignores input until its terminal is
-    // told it has focus) writes it here, on its own, so the following message
-    // is not discarded by the focus transition.
+    // process, no Enter and no key translation.
     sendText: async (paneId, text) => {
       await runHerdr(pi, ["pane", "send-text", paneId, text], {
+        timeoutMs: 15_000,
+      });
+    },
+    // The terminal-focus report, in its own write: a TUI that ignores input
+    // until it is told its terminal has focus needs this before it takes the
+    // message. Owns the bytes so a harness never composes them itself; kept
+    // apart from the message so the focus transition cannot discard it. This
+    // never focuses the human's window — that is `AgentView.focus`.
+    focusPane: async (paneId) => {
+      await runHerdr(pi, ["pane", "send-text", paneId, "\u001b[I"], {
         timeoutMs: 15_000,
       });
     },
@@ -553,11 +560,10 @@ function createHerdrPane(pi: ExtensionAPI): PaneControl {
         pid <= 0 ||
         Array.from(text).some((character) => {
           const code = character.charCodeAt(0);
-          // Two control bytes a harness may send. ESC lets a TUI that ignores
-          // input while its terminal is unfocused be told it has focus, and LF
-          // is a newline in a TUI's composer, never its submit key (that is CR).
+          // LF is a newline in a TUI's composer, never its submit key (that is CR).
+          // Escape is refused: terminal focus travels only through `focusPane`.
           // Refusing LF would make every multi-line message undeliverable.
-          return (code < 32 && code !== 0x1b && code !== 0x0a) || code === 127;
+          return (code < 32 && code !== 0x0a) || code === 127;
         })
       ) {
         throw new Error(

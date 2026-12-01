@@ -110,25 +110,34 @@ export interface PaneControl {
   promptAgent?(paneId: string, message: string): Promise<DeliverOutcome>;
   /**
    * Write literal text into the pane's foreground process, with no Enter and no
-   * key translation. A caller that must report a terminal sequence first — a
-   * TUI that ignores input until it is told its terminal has focus needs
-   * `\u001b[I` — uses this so the report travels in its own write: fusing it
-   * with the message lets the focus transition discard the message. Bytes are
-   * written verbatim, so the caller owns what it sends and when.
+   * key translation. Escape is refused: terminal focus travels only through
+   * `focusPane`, never fused with the message here, since the focus transition
+   * would discard the message.
    */
   sendText?(paneId: string, text: string): Promise<void>;
+  /**
+   * Tell the pane's foreground process its terminal has focus. A TUI that
+   * ignores keys until it is told so needs the focus report (`\u001b[I`)
+   * before it takes input; the multiplexer owns those bytes, in their own
+   * write, so a harness never composes the sequence itself. Fusing the report
+   * with the message lets the focus transition discard the message, so a
+   * caller reports focus first and writes the message after.
+   *
+   * This is not `AgentView.focus`: that focuses the tab in the human's window,
+   * stealing it. This writes only to the pane, and is safe while the user is
+   * elsewhere. Absent when the multiplexer has no focus report to offer.
+   */
+  focusPane?(paneId: string): Promise<void>;
   /**
    * Submit literal text and Enter into the pane, only while `pid` is among the
    * pane's foreground processes. The pane surface's one write: the text is bytes,
    * the Enter is the key that commits them, and the two travel in order, so a
    * message is never typed into a pane that has already moved on.
    *
-   * An escape byte and a line feed are allowed into the text: the first lets a
-   * harness report a terminal sequence first — a TUI that ignores keys until it
-   * is told its terminal has focus needs `\u001b[I` — and the second is a
-   * newline in a TUI's composer, so a multi-line message is one message. Every
-   * other control character is refused, so one message cannot smuggle in a
-   * second submit or a ctrl key.
+   * A line feed is allowed into the text: it is a newline in a TUI's composer,
+   * so a multi-line message is one message. Escape is refused: terminal focus
+   * travels only through `focusPane`. Every other control character is refused,
+   * so one message cannot smuggle in a second submit or a ctrl key.
    *
    * The process check is best-effort, not atomic with the write.
    */

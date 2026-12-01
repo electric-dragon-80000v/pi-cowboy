@@ -37,7 +37,6 @@ import {
   type BuiltinLaunchRequest,
   type Harness,
   type HarnessConfigIssue,
-  type HarnessDerivation,
   type HarnessFamily,
   type HarnessId,
   type HarnessLaunch,
@@ -48,7 +47,12 @@ import {
   type PluginHarness,
   type ThinkingLevels,
 } from "../harness.js";
-import { deriveHarness, type BaseResolution } from "./harness-derivation.js";
+import {
+  deriveHarness,
+  harnessEntry,
+  type BaseResolution,
+} from "./harness-derivation.js";
+import type { HarnessDerivation, HarnessLayer } from "./harness-decoration.js";
 import { piHarness } from "./pi.js";
 import { pigHarness } from "./pig.js";
 import { piBoltHarness } from "./pi-bolt.js";
@@ -311,8 +315,9 @@ export interface HarnessRegistry {
   register(harness: PluginHarness): boolean;
   /**
    * Register a variant of an existing harness: the base's implementation, this
-   * variant's environment defaults and host-side hooks. Refused like `register`
-   * when the id is a built-in's, already taken, or names its own base.
+   * variant's environment defaults, hooks and any process-side members it takes
+   * over. Refused like `register` when the id is a built-in's, already taken, or
+   * names its own base.
    *
    * The base's presence is answered at use time, not here: plugins load in
    * package-name order, so a variant may register before the harness it derives
@@ -320,6 +325,20 @@ export interface HarnessRegistry {
    * notice naming it rather than half-unloading the plugin that declared it.
    */
   derive(derivation: HarnessDerivation): boolean;
+  /**
+   * Lay behaviour over a harness already registered under `id` — a built-in
+   * included — keeping that id and its label. Refused with a warning when
+   * nothing is registered under the id when the call is made: a decoration
+   * takes over behaviour, and there is none there to take over. A second
+   * decoration of one id layers over the first.
+   */
+  decorate(id: AnyHarnessId, layer: HarnessLayer): boolean;
+  /**
+   * Remove the newest decoration of `id`, putting back the entry it was laid
+   * over. A decorated built-in id is never removed by this, only restored; an
+   * id with no decoration is left alone.
+   */
+  undecorate(id: AnyHarnessId): void;
   /**
    * Forget one plugin harness — the undo a plugin's own load needs when its
    * factory throws after registering. A built-in id is never removed, and
@@ -408,6 +427,8 @@ export function createHarnessRegistry(): HarnessRegistry {
   const configs = new Map<string, unknown>();
   /** Each derived harness's base id, so a base registered later still resolves. */
   const bases = new Map<string, AnyHarnessId>();
+  /** Each decorated id's earlier entries, newest last, restored by `undecorate`. */
+  const decorations = new Map<string, RegisteredHarness[]>();
 
   /**
    * The entry a derivation chain ends at, walking the base ids as far as they
@@ -504,12 +525,41 @@ export function createHarnessRegistry(): HarnessRegistry {
       owned.add(derivation.id);
       return true;
     },
+    decorate(id, layer) {
+      const current = registered.get(id);
+      if (current === undefined) {
+        console.warn(
+          `[subagents] Ignoring the decoration of harness "${id}": no harness is registered under that id`,
+        );
+        return false;
+      }
+      const stack = decorations.get(id);
+      if (stack === undefined) decorations.set(id, [current]);
+      else stack.push(current);
+      registered.set(
+        id,
+        harnessEntry(
+          { id: current.id, displayName: current.displayName },
+          layer,
+          () => ({ kind: "resolved", harness: current }),
+        ),
+      );
+      return true;
+    },
+    undecorate(id) {
+      const stack = decorations.get(id);
+      const previous = stack?.pop();
+      if (stack === undefined || previous === undefined) return;
+      if (stack.length === 0) decorations.delete(id);
+      registered.set(id, previous);
+    },
     unregister(id) {
       if (!owned.has(id)) return;
       registered.delete(id);
       owned.delete(id);
       configs.delete(id);
       bases.delete(id);
+      decorations.delete(id);
     },
     ids() {
       return [...registered.keys()];

@@ -93,6 +93,12 @@ export function createPluginLoader(registries: PluginRegistries): PluginLoader {
     const disposers: Array<() => void | Promise<void>> = [];
     /** Every registration this load made, newest last, undone at teardown. */
     const undos: Array<() => void> = [];
+    /**
+     * Whether this load may still register. A load that is tearing down does
+     * not: the undo list is already being drained, so a registration made now
+     * would outlive the load that made it.
+     */
+    let live = true;
     const loaded: string[] = [];
     // Discovery failing costs every plugin, so it is reported rather than reading
     // as "no plugins installed" — the two are different answers.
@@ -111,8 +117,14 @@ export function createPluginLoader(registries: PluginRegistries): PluginLoader {
       // throws, leaving the plugins loaded before it untouched.
       const mark = undos.length;
       try {
-        const dispose = await loadOne(plugin, pi, cwd, registries, (undo) =>
-          undos.push(undo),
+        const dispose = await loadOne(
+          plugin,
+          pi,
+          cwd,
+          registries,
+          notify,
+          () => live,
+          (undo) => undos.push(undo),
         );
         if (dispose !== undefined) disposers.push(dispose);
         loaded.push(plugin.name);
@@ -136,8 +148,10 @@ export function createPluginLoader(registries: PluginRegistries): PluginLoader {
       dispose: () => {
         ownTeardown ??= (async () => {
           // Stop being the live load the moment teardown begins: a later load
-          // must start fresh rather than adopt a dying handle.
+          // must start fresh rather than adopt a dying handle, and this load's
+          // api can no longer register anything.
           if (current === self) current = null;
+          live = false;
           // Reverse load order — a later plugin may depend on an earlier one — and
           // strictly sequential, because the whole pass is one memoized promise: a
           // second or concurrent call awaits this one rather than popping the next
@@ -199,12 +213,24 @@ function pluginApi(
   pi: ExtensionAPI,
   cwd: string,
   registries: PluginRegistries,
+  pluginName: string,
+  notify: PluginNoticeSink,
+  live: () => boolean,
   onRegistered: (undo: () => void) => void,
 ): CowboyPluginApi {
+  /** A registration that arrived after this load's teardown began. */
+  const afterTeardown = (what: string): false => {
+    notify(
+      `[cowboy] plugin "${pluginName}" tried to ${what} after its load was torn down; ignored.`,
+      "warning",
+    );
+    return false;
+  };
   return {
     pi,
     cwd,
     registerHarness: (harness) => {
+      if (!live()) return afterTeardown(`register harness "${harness.id}"`);
       const accepted = registries.harnesses.register(harness);
       if (accepted) {
         onRegistered(() => registries.harnesses.unregister(harness.id));
@@ -212,14 +238,26 @@ function pluginApi(
       return accepted;
     },
     deriveHarness: (derivation) => {
+      if (!live()) return afterTeardown(`derive harness "${derivation.id}"`);
       const accepted = registries.harnesses.derive(derivation);
       if (accepted) {
         onRegistered(() => registries.harnesses.unregister(derivation.id));
       }
       return accepted;
     },
+    decorateHarness: (id, layer) => {
+      if (!live()) return afterTeardown(`decorate harness "${id}"`);
+      const accepted = registries.harnesses.decorate(id, layer);
+      if (accepted) {
+        onRegistered(() => registries.harnesses.undecorate(id));
+      }
+      return accepted;
+    },
     getHarness: (id) => registries.harnesses.get(id),
     registerMultiplexer: (multiplexer) => {
+      if (!live()) {
+        return afterTeardown(`register multiplexer "${multiplexer.id}"`);
+      }
       const accepted = registries.multiplexers.register(multiplexer);
       if (accepted) {
         onRegistered(() => registries.multiplexers.unregister(multiplexer.id));
@@ -235,16 +273,28 @@ function pluginApi(
  * The api is per-plugin and stages an undo for every registration it accepts, so
  * a factory that throws *after* registering something leaves nothing behind —
  * including the first-wins claim on the id it half-took, which would otherwise
- * block the plugin that should own it.
+ * block the plugin that should own it. The same api answers only while its load
+ * is live: a registration arriving after the teardown began is refused, because
+ * the undo it staged would never run.
  */
 async function loadOne(
   plugin: DiscoveredPlugin,
   pi: ExtensionAPI,
   cwd: string,
   registries: PluginRegistries,
+  notify: PluginNoticeSink,
+  live: () => boolean,
   onRegistered: (undo: () => void) => void,
 ): Promise<(() => void | Promise<void>) | undefined> {
-  const api = pluginApi(pi, cwd, registries, onRegistered);
+  const api = pluginApi(
+    pi,
+    cwd,
+    registries,
+    plugin.name,
+    notify,
+    live,
+    onRegistered,
+  );
   const module = (await import(
     `${pathToFileURL(plugin.entry).href}${cacheBust(plugin.entry)}`
   )) as { default?: unknown };

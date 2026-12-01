@@ -98,7 +98,11 @@ describe("deriving a harness", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       expect(
-        registry.derive({ id: "claude", displayName: "X", base: "codex" }),
+        registry.derive({
+          id: "claude",
+          displayName: "X",
+          base: "codex",
+        }),
       ).toBe(false);
       expect(
         registry.derive({
@@ -108,10 +112,18 @@ describe("deriving a harness", () => {
         }),
       ).toBe(true);
       expect(
-        registry.derive({ id: "twice", displayName: "Y", base: "claude" }),
+        registry.derive({
+          id: "twice",
+          displayName: "Y",
+          base: "claude",
+        }),
       ).toBe(false);
       expect(
-        registry.derive({ id: "self", displayName: "X", base: "self" }),
+        registry.derive({
+          id: "self",
+          displayName: "X",
+          base: "self",
+        }),
       ).toBe(false);
       expect(warn).toHaveBeenCalledTimes(3);
     } finally {
@@ -121,7 +133,11 @@ describe("deriving a harness", () => {
 
   it("resolves a base registered after the variant", () => {
     const registry = createHarnessRegistry();
-    registry.derive({ id: "later-work", displayName: "Later", base: "later" });
+    registry.derive({
+      id: "later-work",
+      displayName: "Later",
+      base: "later",
+    });
 
     expect(registry.require("later-work").availability()).toEqual({
       status: "unavailable",
@@ -140,8 +156,16 @@ describe("deriving a harness", () => {
 
   it("reports a cycle instead of following it", () => {
     const registry = createHarnessRegistry();
-    registry.derive({ id: "a", displayName: "A", base: "b" });
-    registry.derive({ id: "b", displayName: "B", base: "a" });
+    registry.derive({
+      id: "a",
+      displayName: "A",
+      base: "b",
+    });
+    registry.derive({
+      id: "b",
+      displayName: "B",
+      base: "a",
+    });
 
     expect(registry.family("a")).toBeUndefined();
     expect(registry.require("a").availability()).toEqual({
@@ -152,7 +176,11 @@ describe("deriving a harness", () => {
 
   it("inherits a base's family through a chain of derivations", () => {
     const registry = createHarnessRegistry();
-    registry.derive({ id: "claude-work", displayName: "Work", base: "claude" });
+    registry.derive({
+      id: "claude-work",
+      displayName: "Work",
+      base: "claude",
+    });
     registry.derive({
       id: "claude-work-proxy",
       displayName: "Work proxy",
@@ -227,7 +255,11 @@ describe("deriving a harness", () => {
     };
     const registry = createHarnessRegistry();
     registry.register(baseHarness({ id: "coded", config: codec }));
-    registry.derive({ id: "coded-work", displayName: "Work", base: "coded" });
+    registry.derive({
+      id: "coded-work",
+      displayName: "Work",
+      base: "coded",
+    });
 
     registry.validateConfigs(
       {
@@ -261,7 +293,11 @@ describe("deriving a harness", () => {
       displayName: "Work",
       base: "exporting",
     });
-    registry.derive({ id: "closed-work", displayName: "Work", base: "closed" });
+    registry.derive({
+      id: "closed-work",
+      displayName: "Work",
+      base: "closed",
+    });
 
     expect(canReadHandoverRecords(registry.require("exporting-work"))).toBe(
       true,
@@ -279,7 +315,11 @@ describe("deriving a harness", () => {
       displayName: "Work",
       base: "reading",
     });
-    registry.derive({ id: "silent-work", displayName: "Work", base: "silent" });
+    registry.derive({
+      id: "silent-work",
+      displayName: "Work",
+      base: "silent",
+    });
 
     const address = {
       pi: {} as ExtensionAPI,
@@ -393,13 +433,228 @@ describe("deriving a harness", () => {
     expect(order).toEqual(["variant-teardown", "base-teardown"]);
   });
 
+  it("takes over the base's steer, reaching it only through next", async () => {
+    const registry = createHarnessRegistry();
+    const baseSteer = vi.fn(async () => ({ kind: "submitted" as const }));
+    registry.register(baseHarness({ id: "steered", steer: baseSteer }));
+    registry.derive({
+      id: "steered-work",
+      displayName: "Work",
+      base: "steered",
+      steer: (request, next) =>
+        request.pane.kind === "herdr-app"
+          ? Promise.resolve({
+              kind: "not-submitted" as const,
+              detail: "the composer refused it",
+            })
+          : next(request),
+    });
+    const request = {
+      pi: {} as ExtensionAPI,
+      pane: { kind: "herdr-app" } as PaneControl,
+      paneId: "pane-1",
+      message: "keep going",
+      signal: new AbortController().signal,
+      staged: {
+        systemPromptFile: "/staged/system.md",
+        taskFile: "/staged/task.md",
+        resultFile: "/staged/result.md",
+      },
+    };
+    const entry = registry.require("steered-work");
+
+    // The variant answers alone, so the base's route is never reached.
+    expect(await entry.steer(request)).toEqual({
+      kind: "not-submitted",
+      detail: "the composer refused it",
+    });
+    expect(baseSteer).not.toHaveBeenCalled();
+
+    // On any other pane the variant delegates, and the base's answer survives.
+    expect(
+      await entry.steer({ ...request, pane: { kind: "herdr" } as PaneControl }),
+    ).toEqual({ kind: "submitted" });
+    expect(baseSteer).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes over the base's buildArgs and its config codec", () => {
+    const registry = createHarnessRegistry();
+    const codec: HarnessConfigCodec<{ model: string | null }> = {
+      parse: (layers) => {
+        const model = layers.global?.["model"];
+        return { model: typeof model === "string" ? model : null };
+      },
+    };
+    registry.register(baseHarness({ id: "argued", config: codec }));
+    registry.derive({
+      id: "argued-work",
+      displayName: "Work",
+      base: "argued",
+      buildArgs: (launch, next) => [...next(launch), "--extra"],
+      config: {
+        parse: () => ({ rewritten: true }),
+      },
+    });
+    const entry = registry.require("argued-work");
+
+    expect(entry.buildArgs(PLUGIN_LAUNCH)).toEqual(["run-argued", "--extra"]);
+
+    // The declared codec is the one `validateConfigs` reads, so the variant's own
+    // section is parsed by the variant.
+    registry.validateConfigs(
+      {
+        global: { "argued-work": { model: "variant/model" } },
+        project: {},
+      },
+      () => {},
+    );
+    expect(registry.config("argued-work")).toEqual({ rewritten: true });
+  });
+
   it("forgets a derivation with the registration that made it", () => {
     const registry: HarnessRegistry = createHarnessRegistry();
-    registry.derive({ id: "gone", displayName: "Gone", base: "claude" });
+    registry.derive({
+      id: "gone",
+      displayName: "Gone",
+      base: "claude",
+    });
 
     registry.unregister("gone");
 
     expect(registry.get("gone")).toBeUndefined();
     expect(registry.family("gone")).toBeUndefined();
+  });
+});
+
+describe("decorating a harness", () => {
+  /** A steer request; its pane offers no agent surface, so the built-in refuses. */
+  function steerRequest(
+    pane: PaneControl = { kind: "herdr-core" } as PaneControl,
+  ) {
+    return {
+      pi: {} as ExtensionAPI,
+      pane,
+      paneId: "pane-1",
+      message: "keep going",
+      signal: new AbortController().signal,
+      staged: {
+        systemPromptFile: "/staged/system.md",
+        taskFile: "/staged/task.md",
+        resultFile: "/staged/result.md",
+      },
+    };
+  }
+
+  it("takes over a built-in's steer and keeps its id, label and family", async () => {
+    const registry = createHarnessRegistry();
+    const label = registry.displayName("opencode");
+
+    expect(
+      registry.decorate("opencode", {
+        steer: () =>
+          Promise.resolve({
+            kind: "not-submitted" as const,
+            detail: "the composer refused it",
+          }),
+      }),
+    ).toBe(true);
+
+    const entry = registry.require("opencode");
+    expect(entry.id).toBe("opencode");
+    expect(entry.displayName).toBe(label);
+    // The same id, so the tables keyed by it still answer for this harness.
+    expect(registry.family("opencode")).toBe("opencode");
+    expect(registry.ids().filter((id) => id === "opencode")).toHaveLength(1);
+    expect(await entry.steer(steerRequest())).toEqual({
+      kind: "not-submitted",
+      detail: "the composer refused it",
+    });
+  });
+
+  it("reaches the decorated harness only through next", async () => {
+    const registry = createHarnessRegistry();
+    registry.decorate("opencode", {
+      steer: (request, next) =>
+        request.pane.kind === "herdr-core"
+          ? Promise.resolve({ kind: "submitted" as const })
+          : next(request),
+    });
+    const entry = registry.require("opencode");
+
+    expect(await entry.steer(steerRequest())).toEqual({ kind: "submitted" });
+    // Anywhere else the built-in's own route answers, unchanged.
+    expect(
+      await entry.steer(steerRequest({ kind: "herdr" } as PaneControl)),
+    ).toEqual({
+      kind: "not-submitted",
+      detail:
+        "this multiplexer offers no agent surface, so the message cannot be delivered.",
+    });
+  });
+
+  it("restores the id it decorated when the decoration is undone", async () => {
+    const registry = createHarnessRegistry();
+    const plain = registry.require("opencode");
+    registry.decorate("opencode", {
+      steer: () => Promise.resolve({ kind: "submitted" as const }),
+    });
+    expect(await registry.require("opencode").steer(steerRequest())).toEqual({
+      kind: "submitted",
+    });
+
+    registry.undecorate("opencode");
+
+    expect(registry.get("opencode")).toBe(plain);
+    expect(
+      (await registry.require("opencode").steer(steerRequest())).kind,
+    ).toBe("not-submitted");
+  });
+
+  it("layers two decorations in order and peels them one at a time", async () => {
+    const registry = createHarnessRegistry();
+    registry.decorate("opencode", {
+      steer: () =>
+        Promise.resolve({ kind: "not-submitted" as const, detail: "inner" }),
+    });
+    registry.decorate("opencode", {
+      steer: async (request, next) => {
+        const answer = await next(request);
+        return answer.kind === "not-submitted"
+          ? { kind: "not-submitted", detail: `${answer.detail} then outer` }
+          : answer;
+      },
+    });
+
+    expect(await registry.require("opencode").steer(steerRequest())).toEqual({
+      kind: "not-submitted",
+      detail: "inner then outer",
+    });
+
+    registry.undecorate("opencode");
+    expect(await registry.require("opencode").steer(steerRequest())).toEqual({
+      kind: "not-submitted",
+      detail: "inner",
+    });
+
+    registry.undecorate("opencode");
+    expect(
+      (await registry.require("opencode").steer(steerRequest())).kind,
+    ).toBe("not-submitted");
+  });
+
+  it("refuses an id nothing registered, and registers nothing", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const registry = createHarnessRegistry();
+
+    expect(
+      registry.decorate("nobody", {
+        steer: () => Promise.resolve({ kind: "submitted" as const }),
+      }),
+    ).toBe(false);
+
+    expect(registry.get("nobody")).toBeUndefined();
+    expect(registry.ids()).not.toContain("nobody");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

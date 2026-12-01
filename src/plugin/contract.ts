@@ -18,7 +18,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { MultiplexerRegistration } from "../agents/multiplexer-registry.js";
 import type { RegisteredHarness } from "../agents/harness/harness-registry.js";
-import type { HarnessDerivation, PluginHarness } from "../agents/harness.js";
+import type {
+  HarnessDerivation,
+  HarnessLayer,
+} from "../agents/harness/harness-decoration.js";
+import type { PluginHarness } from "../agents/harness.js";
 
 export type { PluginHarness } from "../agents/harness.js";
 export type { MultiplexerRegistration as PluginMultiplexer } from "../agents/multiplexer-registry.js";
@@ -53,6 +57,19 @@ export interface CowboyPluginApi {
    * never registers leaves the variant unavailable with a notice naming it.
    */
   deriveHarness(derivation: HarnessDerivation): boolean;
+  /**
+   * Lay behaviour over a harness this session already registered, under its own
+   * id: a built-in stays its own `harness_type`, label, configuration section
+   * and model tables, and what the plugin adds travels with it everywhere that
+   * id is used. The vocabulary is `deriveHarness`'s — environment defaults,
+   * host-side hooks, and the process-side members it takes over — so the
+   * difference between the two calls is identity, not what may be declared.
+   *
+   * Refused with a warning when nothing is registered under the id at the
+   * moment of the call: decorate a built-in, or a harness a plugin that loads
+   * before this one registered.
+   */
+  decorateHarness(id: string, layer: HarnessLayer): boolean;
   /**
    * The harness registered under one id, or undefined when this session has
    * none. It answers for what has registered so far — plugins load in

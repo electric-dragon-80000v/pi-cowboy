@@ -52,6 +52,7 @@ The `CowboyPluginApi` instance provides:
 
 - `api.registerHarness(harness: PluginHarness)`: Registers a custom subagent harness.
 - `api.deriveHarness(derivation: HarnessDerivation)`: Registers a derived harness — an existing harness's process, with its own environment defaults and host-side hooks. See [Deriving a Harness](#deriving-a-harness).
+- `api.decorateHarness(id: string, layer: HarnessLayer)`: Layers behaviour over a harness this session already registered — a built-in included — under its own id. See [Decorating a Harness](#decorating-a-harness).
 - `api.getHarness(id: string): RegisteredHarness | undefined`: A read-only view of one harness registered so far, or `undefined`. `deriveHarness` resolves its base by id, so the plugin registering one needs no lookup first.
 - `api.registerMultiplexer(multiplexer: PluginMultiplexer)`: Registers a custom terminal multiplexer.
 - `api.pi`: The active session's Pi extension API.
@@ -278,7 +279,7 @@ When a harness launches a child instance of `pi`, that child loads `pi-cowboy` a
 
 ## Deriving a Harness
 
-A derived harness usually differs from its base in only two things: the environment its launches carry, and host-side work around each launch — preparation before the binary starts, a hook once it starts, and cleanup at teardown. `api.deriveHarness` expresses exactly that and delegates the process itself to the base:
+A derived harness usually differs from its base in only a couple of things: the environment its launches carry, host-side work around each launch — preparation before the binary starts, a hook once it starts, and cleanup at teardown — and, when its CLI needs a different route, the process-side members it takes over. `api.deriveHarness` declares exactly those and delegates the rest of the process to the base:
 
 ```ts
 import type { CowboyPluginApi } from "pi-cowboy/plugin";
@@ -298,16 +299,22 @@ export default function (api: CowboyPluginApi) {
 
 The derived harness is an ordinary harness id from then on: it appears in the `agent.harnessType` setting, the spawn wizard and the handover target list; accepts `harness_type: "claude-work"`; and reads its own `harness.claude-work` section, parsed by claude's codec. The other harness-keyed tables key it by its own id as well ([Configuration](Configuration.md#harness)); none of the base's entries in those tables apply to it.
 
-| Field               | Meaning                                                                                                                                                                                                                                                            |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`, `displayName` | Its own identity. Its id may not be a built-in's, an id already registered in this session, or its own `base`. A refused call warns and registers nothing.                                                                                                         |
-| `base`              | The harness it delegates to: a built-in, another plugin's, or another derived harness.                                                                                                                                                                             |
-| `env`               | Variables its launches carry as defaults, read each time a launch is built. A configured value of the same name replaces it; a reserved name cannot be configured, so it reaches every launch. A name the base's launch inherits is the one exception (see below). |
-| `reservedEnvVars`   | Names it reserves, added to the base's.                                                                                                                                                                                                                            |
-| `availability`      | Its own condition. The base must also be available; both must hold.                                                                                                                                                                                                |
-| `prepare`           | Runs before the base's `prepare`.                                                                                                                                                                                                                                  |
-| `postStart`         | Runs after the base's `postStart`, when the base has one.                                                                                                                                                                                                          |
-| `teardown`          | Runs before the base's `teardown`.                                                                                                                                                                                                                                 |
+A derivation is one declaration: `id`, `displayName` and `base` key it, and every other member is what it lays over the base. A member it leaves out stays the base's.
+
+| Field                                      | Meaning                                                                                                                                                                                                                                                            |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`, `displayName`                        | Its own identity. Its id may not be a built-in's, an id already registered in this session, or its own `base`. A refused call warns and registers nothing.                                                                                                         |
+| `base`                                     | The harness it delegates to: a built-in, another plugin's, or another derived harness.                                                                                                                                                                             |
+| `env`                                      | Variables its launches carry as defaults, read each time a launch is built. A configured value of the same name replaces it; a reserved name cannot be configured, so it reaches every launch. A name the base's launch inherits is the one exception (see below). |
+| `reservedEnvVars`                          | Names it reserves, added to the base's.                                                                                                                                                                                                                            |
+| `availability`                             | Its own condition. The base must also be available; both must hold.                                                                                                                                                                                                |
+| `prepare`                                  | Runs before the base's `prepare`.                                                                                                                                                                                                                                  |
+| `postStart`                                | Runs after the base's `postStart`, when the base has one.                                                                                                                                                                                                          |
+| `teardown`                                 | Runs before the base's `teardown`.                                                                                                                                                                                                                                 |
+| `steer`, `stop`, `buildArgs`, `listModels` | Take over the base's member for this variant. Each is handed the base's own member as `next`, so a derivation that only observes a request calls it and one that answers alone leaves the base unreached.                                                          |
+| `config`, `agentMultiplexerKind`           | Read as values: declared, they are this variant's, otherwise the base's.                                                                                                                                                                                           |
+
+Every member a derivation leaves out stays the base's: argv building, stop sequence, steering route, model listing and the config codec unless declared above. There is no `readHandoverRecords` — a variant's own reader would reach the export without the record guard the registry wraps a base's with — so that capability is always the base's.
 
 A derived harness whose base resolves to a built-in family reads that family's `[harness.<family>]` template table, so one template block configures the family and every derived harness of it; a derived harness of a plugin harness reads no template table, and no derived harness can be targeted on its own.
 
@@ -315,7 +322,32 @@ A name the base's launch inherits (codex's `CODEX_HOME`, pi's `PI_CODING_AGENT_D
 
 The base is resolved when the derived harness is used, not when it is registered, so a plugin may register a derivation of a harness another plugin registers later. A base that never registers leaves the derived harness unavailable with a notice naming it, and a cycle of derivations yields the same answer. `deriveHarness` returns whether the registration was accepted.
 
-The base's implementation is fixed: `buildArgs`, `stop`, `steer`, `listModels`, `readHandoverRecords`, `readEnv`, `agentMultiplexerKind` and `config` all come from it. A derived harness that needs its own is a `registerHarness` harness, not a derivation.
+`readHandoverRecords` and `readEnv` are the base's alone. A variant that needs a capability its base does not have is a `registerHarness` harness, not a derivation.
+
+## Decorating a Harness
+
+`api.decorateHarness(id, layer)` lays the same vocabulary over a harness that is already registered — a built-in included — under its own id. The harness keeps everything that id already means: its label, its `harness_type` value, its configuration section, its model and thinking tables and its concurrency pools. What `layer` declares replaces or surrounds the harness's own member; what it leaves out stays the harness's.
+
+```ts
+import type { CowboyPluginApi } from "pi-cowboy/plugin";
+
+export default function (api: CowboyPluginApi) {
+  // The same harness a spawn already names, with a steering route its own TUI
+  // reads, chosen by the pane the message is being typed into.
+  api.decorateHarness("claude", {
+    steer: async (request, next) =>
+      request.pane.kind === "my-multiplexer"
+        ? submitThroughPane(request)
+        : next(request),
+  });
+}
+```
+
+`layer` is a derivation's declaration without `id`, `displayName` and `base` (`HarnessLayer`): `env`, `reservedEnvVars`, `availability`, the `prepare`/`postStart`/`teardown` hooks, `config`, `agentMultiplexerKind`, and the `steer`/`stop`/`buildArgs`/`listModels` overrides, each handed the harness's own member as `next`. The hook and override rules are the derivation table's above.
+
+Decorating is refused — a warning, and `false` — when nothing is registered under the id at the moment of the call, so a plugin decorates a built-in or a harness an earlier-loading plugin registered, never one that loads later. A second decoration of the same id layers over the first, and each load's decoration is peeled off when that load is torn down, leaving the id as it was.
+
+Decorate when the harness is still the right one to spawn and only its behaviour differs. When what differs is what the harness _is_ — its own binary options, its own configuration, an id of its own to spawn and configure — declare a derivation instead.
 
 ## Registering a Multiplexer
 

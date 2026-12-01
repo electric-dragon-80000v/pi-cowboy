@@ -27,11 +27,16 @@ export type {
 // What a derived harness is handed, and the entry `getHarness` answers with.
 export type { RegisteredHarness } from "../agents/harness/harness-registry.js";
 export type {
+  HarnessBuildArgsOverride,
   HarnessDerivation,
+  HarnessLayer,
+  HarnessListModelsOverride,
   HarnessPostStartHook,
   HarnessPrepareHook,
+  HarnessSteerOverride,
+  HarnessStopOverride,
   HarnessTeardownHook,
-} from "../agents/harness.js";
+} from "../agents/harness/harness-decoration.js";
 
 // What a harness's callbacks are handed and what they answer with.
 export type {

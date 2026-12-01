@@ -9,11 +9,8 @@
  * graph has answered.
  */
 
-import type {
-  AnyHarnessId,
-  HarnessAvailability,
-  HarnessDerivation,
-} from "../harness.js";
+import type { AnyHarnessId, HarnessAvailability } from "../harness.js";
+import type { HarnessDerivation, HarnessLayer } from "./harness-decoration.js";
 import type { RegisteredHarness } from "./harness-registry.js";
 import { decorateHarness } from "./harness-decoration.js";
 
@@ -23,26 +20,34 @@ export type BaseResolution =
   | { readonly kind: "missing"; readonly id: AnyHarnessId }
   | { readonly kind: "cycle"; readonly id: AnyHarnessId };
 
+/** What a registry entry answers by, whoever's behaviour it carries. */
+export interface HarnessIdentity {
+  readonly id: AnyHarnessId;
+  readonly displayName: string;
+}
+
 /**
- * The registry entry `derivation` describes.
+ * The registry entry `identity` makes, with `layer` laid over `base`.
  *
  * Capability members are getters: a base that registers later, or one whose
  * reader appears with it, is answered as it stands when a launch asks. The
- * hooks come from the decoration composition, so a variant stays the base's
- * implementation plus its own preparation.
+ * behaviour comes from the decoration composition, so the entry is the base's
+ * implementation plus `layer` — for a variant, the harness it derives from; for
+ * a decorated id, the entry that id carried before the decoration.
  */
-export function deriveHarness(
-  derivation: HarnessDerivation,
+export function harnessEntry(
+  identity: HarnessIdentity,
+  layer: HarnessLayer,
   base: () => BaseResolution,
 ): RegisteredHarness {
   const requireBase = (): RegisteredHarness => {
     const answer = base();
     if (answer.kind !== "resolved") {
-      throw new Error(`no harness registered for "${derivation.base}"`);
+      throw new Error(`no harness registered for "${answer.id}"`);
     }
     return answer.harness;
   };
-  const decorated = decorateHarness(requireBase, derivation);
+  const decorated = decorateHarness(requireBase, layer);
 
   const availability = (): HarnessAvailability => {
     const answer = base();
@@ -62,8 +67,8 @@ export function deriveHarness(
   };
 
   return {
-    id: derivation.id,
-    displayName: derivation.displayName,
+    id: identity.id,
+    displayName: identity.displayName,
     get family() {
       const answer = base();
       return answer.kind === "resolved" ? answer.harness.family : undefined;
@@ -94,4 +99,12 @@ export function deriveHarness(
     teardown: (request) => decorated.teardown(request),
     listModels: (request) => decorated.listModels(request),
   };
+}
+
+/** The registry entry `derivation` describes: a variant under its own identity. */
+export function deriveHarness(
+  derivation: HarnessDerivation,
+  base: () => BaseResolution,
+): RegisteredHarness {
+  return harnessEntry(derivation, derivation, base);
 }
