@@ -1,3 +1,10 @@
+# [0.46.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.45.3...v0.46.0) (2026-12-01)
+
+
+### Features
+
+* update the harness api for herdr app compatibility ([bc3cb00](https://github.com/electric-dragon-80000v/pi-cowboy/commit/bc3cb00269d2ee32a2e8f216b7d46ee4dc9d96f8))
+
 ## [0.45.3](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.45.2...v0.45.3) (2026-11-30)
 
 
