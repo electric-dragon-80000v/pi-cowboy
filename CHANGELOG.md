@@ -1,3 +1,10 @@
+# [0.49.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.48.0...v0.49.0) (2026-12-03)
+
+
+### Features
+
+* support Herdr App as a multiplexer ([ebd4c28](https://github.com/electric-dragon-80000v/pi-cowboy/commit/ebd4c28950ea912970d318f61ef936d0c35809ed))
+
 # [0.48.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.47.0...v0.48.0) (2026-12-03)
 
 
