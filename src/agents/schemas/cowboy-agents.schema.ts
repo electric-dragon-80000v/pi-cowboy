@@ -32,9 +32,8 @@ const WORKTREE_DESCRIPTION =
   'Optional worktree for THIS agent. Omit it, or pass null, for "new": an isolated, freshly named worktree, the default. Pass "inherit" to run in the parent session cwd with no worktree of its own, or {"path":"/absolute/checkout"} to run inside an existing worktree of this repository; that checkout is never removed by cleanup. Never pick a target the user did not ask for — omit the parameter to keep the default.';
 
 /**
- * The `worktree` target's shape. Registration puts it on the tool only in dev
- * mode; the params type keeps it so the parse path can resolve it when the
- * schema does offer it.
+ * The `worktree` target's shape: a fresh worktree, the parent session's cwd,
+ * or an existing checkout of this repository.
  */
 export const CowboyAgentWorktree = Type.Union(
   [
