@@ -1,3 +1,10 @@
+# [0.47.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.46.0...v0.47.0) (2026-12-03)
+
+
+### Features
+
+* **agent:** always offer the worktree target ([aeb8564](https://github.com/electric-dragon-80000v/pi-cowboy/commit/aeb8564b568be0bac76e8d674fca32ad12f60869))
+
 # [0.46.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.45.3...v0.46.0) (2026-12-01)
 
 
