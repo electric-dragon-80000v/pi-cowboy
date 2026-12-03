@@ -1,3 +1,10 @@
+# [0.48.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.47.0...v0.48.0) (2026-12-03)
+
+
+### Features
+
+* **agents:** add a manual orchestration mode to the menu ([2884ba1](https://github.com/electric-dragon-80000v/pi-cowboy/commit/2884ba18cd214b92f495305448f8779cef4fced9))
+
 # [0.47.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.46.0...v0.47.0) (2026-12-03)
 
 
