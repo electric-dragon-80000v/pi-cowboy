@@ -1,6 +1,6 @@
 {
   "name": "pi-cowboy",
-  "version": "0.49.1",
+  "version": "0.49.2",
   "type": "module",
   "packageManager": "pnpm@12.9.1",
   "description": "🤠 Agent orchestrator for pi. It can manage Codex, Claude Code, pi, and more and handover sessions in between them. Out of the box, it supports both Herdr and Herdr App as a multiplexer backend. Runs subagents isolated in copy-on-write Git worktrees.",

@@ -1,3 +1,10 @@
+## [0.49.2](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.49.1...v0.49.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* package description should fit in pi package index limits ([8dcc925](https://github.com/electric-dragon-80000v/pi-cowboy/commit/8dcc92553574e65e3df35b5ff40285201e2d212a))
+
 ## [0.49.1](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.49.0...v0.49.1) (2026-12-03)
 
 
