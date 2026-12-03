@@ -1,3 +1,10 @@
+## [0.49.1](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.49.0...v0.49.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* herdr app docs ([9f5a560](https://github.com/electric-dragon-80000v/pi-cowboy/commit/9f5a560e8dcd24e1f09c354a05dcbc40dbd5019c))
+
 # [0.49.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.48.0...v0.49.0) (2026-12-03)
 
 
