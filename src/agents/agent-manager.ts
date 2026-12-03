@@ -35,7 +35,7 @@ import {
 import { FileDeliverable } from "../subagent/deliverable.js";
 import { removeResultArtifacts } from "../subagent/result-artifacts.js";
 import type { SupervisorTransport } from "../subagent/pane-supervisor.js";
-import type { ExecutionRuntime } from "./agent-host.js";
+import type { ExecutionRuntime } from "./execution-runtime.js";
 import { createCleanup } from "./agent-cleanup.js";
 import {
   createMultiplexerAgentAssets,

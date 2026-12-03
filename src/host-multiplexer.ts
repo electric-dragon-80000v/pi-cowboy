@@ -19,6 +19,9 @@ import { assertNever } from "./utils.js";
 /** The herdr multiplexer: the built-in multiplexer this package ships, and the id its addresses carry. */
 export const HERDR = "herdr";
 
+/** Herdr App's multiplexer: the terminal core behind Herdr Desktop, and the id its addresses carry. */
+export const HERDR_APP = "herdr-app";
+
 /**
  * Every multiplexer this process can be detected to run inside, in detection order.
  * The union derives from this list, so a member added here is a `HostMultiplexer`
@@ -26,13 +29,24 @@ export const HERDR = "herdr";
  * agents/agent-host.ts): the multiplexer a process runs inside is one the extension
  * can register a runtime for.
  */
-export const HOST_MULTIPLEXERS = [HERDR] as const;
+export const HOST_MULTIPLEXERS = [HERDR, HERDR_APP] as const;
 
 /** One member of `HOST_MULTIPLEXERS`. */
 export type HostMultiplexer = (typeof HOST_MULTIPLEXERS)[number];
 
 /** The variable herdr sets in every process it starts. */
 const HERDR_ENV_VAR = "HERDR_ENV";
+
+/** The variable Herdr App's terminal core sets in every terminal it runs: that terminal's own address. */
+const HC_TERMINAL_ID_VAR = "HC_TERMINAL_ID";
+
+/** The address of the Herdr App terminal this process runs in, or undefined outside one. */
+export function hcTerminalId(
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  const value = env[HC_TERMINAL_ID_VAR];
+  return value === undefined || value === "" ? undefined : value;
+}
 
 /**
  * Whether `multiplexer` announces itself in a process it started. One branch per
@@ -42,9 +56,13 @@ const HERDR_ENV_VAR = "HERDR_ENV";
  */
 function isHosting(multiplexer: HostMultiplexer): boolean {
   switch (multiplexer) {
-    // oxlint-disable-next-line typescript/no-unnecessary-condition -- one multiplexer today, so this comparison is literal-vs-literal; it stops being one as soon as a second member lands, and making that land here is the point of the switch.
     case HERDR:
       return process.env[HERDR_ENV_VAR] === "1";
+    case HERDR_APP:
+      // A herdr pane opened inside a Herdr App terminal carries both marks, and
+      // the herdr session is the nearer host: its panes stay filed under the
+      // session rather than under the desktop terminal beneath it.
+      return process.env[HERDR_ENV_VAR] !== "1" && hcTerminalId() !== undefined;
     default:
       return assertNever(multiplexer);
   }
@@ -71,4 +89,4 @@ export function getHostMultiplexer(): HostMultiplexer | undefined {
  * reason.
  */
 export const NO_HOST_REASON =
-  "Warning: pi-cowboy is disabled. Run pi inside herdr (or a compatible multiplexer plugin you have installed)";
+  "Warning: pi-cowboy is disabled. Run pi inside herdr or Herdr App (or a compatible multiplexer plugin you have installed)";

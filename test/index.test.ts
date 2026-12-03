@@ -55,8 +55,11 @@ beforeEach(() => {
   deps.subagent = undefined;
   deps.prereq = undefined;
   deps.insideGitRepository = true;
-  // No multiplexer hosts the process: activation must not depend on this.
+  // No multiplexer hosts the process: activation must not depend on this. The
+  // suite may itself run inside a Herdr App terminal, which sets the terminal
+  // address the herdr-app built-in reads.
   vi.stubEnv("HERDR_ENV", "");
+  vi.stubEnv("HC_TERMINAL_ID", "");
 });
 
 afterEach(() => {

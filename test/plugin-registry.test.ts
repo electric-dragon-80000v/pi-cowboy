@@ -66,6 +66,11 @@ let harnesses: HarnessRegistry;
 let multiplexers: MultiplexerRegistry;
 
 beforeEach(() => {
+  // Detection is environment-only, and the suite may itself run inside herdr or
+  // a Herdr App terminal: both marks are cleared so the built-ins answer for no
+  // host, and a case that needs one states it.
+  vi.stubEnv("HERDR_ENV", "");
+  vi.stubEnv("HC_TERMINAL_ID", "");
   harnesses = createHarnessRegistry();
   multiplexers = createMultiplexerRegistry();
   harnesses.register(pluginHarness(PROVABLE_ID, { status: "available" }));
@@ -399,7 +404,7 @@ describe("the open multiplexer registry", () => {
       multiplexers.runtime({} as never, BUILTIN_MULTIPLEXER).multiplexer,
     ).toBe(BUILTIN_MULTIPLEXER);
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("the built-in multiplexer owns that id"),
+      expect.stringContaining("a built-in multiplexer owns that id"),
     );
     warn.mockRestore();
   });

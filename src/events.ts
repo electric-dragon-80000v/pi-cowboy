@@ -26,7 +26,7 @@ import {
   AgentManager,
   createAgentManagerTransport,
 } from "./agents/agent-manager.js";
-import type { ExecutionRuntime } from "./agents/agent-host.js";
+import type { ExecutionRuntime } from "./agents/execution-runtime.js";
 import { ConcurrencyPools } from "./concurrency-pools.js";
 import { ACTIVE_AGENT_PHASES } from "./types.js";
 import { SpawnCoordinator } from "./spawn/spawn-coordinator.js";

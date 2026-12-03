@@ -116,7 +116,6 @@ export type {
   AgentMultiplexerKind,
   AgentView,
   DeliverOutcome,
-  ExecutionRuntime,
   HostObservation,
   LiveAttempt,
   PaneControl,
@@ -125,3 +124,10 @@ export type {
   PlacementWorktree,
   ViewRequest,
 } from "../agents/agent-host.js";
+
+// The assembled runtime a multiplexer returns, and the harness layers it may
+// declare for the session it hosts.
+export type {
+  ExecutionRuntime,
+  HarnessLayerBinding,
+} from "../agents/execution-runtime.js";

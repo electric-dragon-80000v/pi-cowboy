@@ -21,22 +21,44 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { createHcRuntime } from "../infrastructure/herdr-app-host.js";
 import { createHerdrRuntime } from "../infrastructure/herdr-host.js";
 import {
   HERDR,
+  HERDR_APP,
+  HOST_MULTIPLEXERS,
   getHostMultiplexer,
   multiplexerHosts,
   type HostMultiplexer,
 } from "../host-multiplexer.js";
 import { errorMessage } from "../utils.js";
-import type { AgentMultiplexer, ExecutionRuntime } from "./agent-host.js";
+import type { AgentMultiplexer } from "./agent-host.js";
+import type { ExecutionRuntime } from "./execution-runtime.js";
 
 /**
- * The built-in multiplexer this package ships, under the id a process running
- * inside it carries. A plugin may never claim it; a host multiplexer this package
- * does not build (a plugin's own) is the plugin's to register.
+ * The built-in multiplexer a session falls back to, under the id a process
+ * running inside it carries. A plugin may never claim any built-in id; a host
+ * multiplexer this package does not build (a plugin's own) is the plugin's to
+ * register.
  */
 export const BUILTIN_MULTIPLEXER: HostMultiplexer = HERDR;
+
+/**
+ * Each built-in's runtime factory, keyed by id so a multiplexer added to
+ * `HOST_MULTIPLEXERS` fails to compile here until it has a runtime.
+ */
+const BUILTIN_RUNTIMES: Record<
+  HostMultiplexer,
+  (pi: ExtensionAPI) => ExecutionRuntime
+> = {
+  [HERDR]: createHerdrRuntime,
+  [HERDR_APP]: createHcRuntime,
+};
+
+/** Whether an id is a built-in multiplexer's, which no plugin may claim or replace. */
+function isBuiltinMultiplexer(id: string): id is HostMultiplexer {
+  return (HOST_MULTIPLEXERS as readonly string[]).includes(id);
+}
 
 /**
  * The id config bakes in when it names no multiplexer: the built-in hosting this
@@ -118,11 +140,13 @@ export function createMultiplexerRegistry(): MultiplexerRegistry {
   /** The ids this registry's plugins own, so `unregister` cannot remove another's. */
   const owned = new Set<string>();
 
-  registered.set(BUILTIN_MULTIPLEXER, {
-    id: BUILTIN_MULTIPLEXER,
-    hosts: () => multiplexerHosts(BUILTIN_MULTIPLEXER),
-    create: createHerdrRuntime,
-  });
+  for (const id of HOST_MULTIPLEXERS) {
+    registered.set(id, {
+      id,
+      hosts: () => multiplexerHosts(id),
+      create: BUILTIN_RUNTIMES[id],
+    });
+  }
 
   /**
    * One registration's host answer. A multiplexer whose detection throws is not a
@@ -156,12 +180,11 @@ export function createMultiplexerRegistry(): MultiplexerRegistry {
 
   const registry: MultiplexerRegistry = {
     register(registration) {
-      const refusal =
-        registration.id === BUILTIN_MULTIPLEXER
-          ? "the built-in multiplexer owns that id"
-          : registered.has(registration.id)
-            ? "another plugin already registered that id in this load"
-            : undefined;
+      const refusal = isBuiltinMultiplexer(registration.id)
+        ? "a built-in multiplexer owns that id"
+        : registered.has(registration.id)
+          ? "another plugin already registered that id in this load"
+          : undefined;
       if (refusal !== undefined) {
         console.warn(
           `[subagents] Ignoring multiplexer "${registration.id}": ${refusal}`,
@@ -194,7 +217,7 @@ export function createMultiplexerRegistry(): MultiplexerRegistry {
       const id = registry.resolveId(configured);
       const runtime = build(id, pi);
       if (runtime !== undefined) return runtime;
-      if (id === BUILTIN_MULTIPLEXER) {
+      if (isBuiltinMultiplexer(id)) {
         throw new Error(`the built-in multiplexer "${id}" produced no runtime`);
       }
       console.warn(

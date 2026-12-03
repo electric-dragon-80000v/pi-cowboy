@@ -193,6 +193,32 @@ describe("createPluginLoader", () => {
     );
   });
 
+  it("skips an installed package the built-in multiplexer replaced", async () => {
+    discoverMock.mockResolvedValue([
+      pluginPackage("pi-cowboy-exp-herdr-app", GOOD_PLUGIN),
+    ]);
+    const notify = vi.fn();
+    const plugins = session();
+
+    loaded = await plugins.load(PI, process.cwd(), notify);
+
+    expect(loaded.loaded).toEqual([]);
+    // The module never ran: its factory would have bumped this counter and
+    // registered both a harness and a multiplexer.
+    expect(runCount()).toBe(0);
+    expect(plugins.harnesses.get("fixture-harness")).toBeUndefined();
+    expect(plugins.multiplexers.has("fixture-multiplexer")).toBe(false);
+    // The built-in it duplicates is still the one that answers.
+    expect(plugins.multiplexers.has("herdr-app")).toBe(true);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0]![0]).toContain(
+      'plugin "pi-cowboy-exp-herdr-app" is superseded by the built-in "herdr-app" multiplexer',
+    );
+    expect(notify.mock.calls[0]![0]).toContain(
+      "pi uninstall npm:pi-cowboy-exp-herdr-app",
+    );
+  });
+
   it("refuses a plugin harness that would shadow a built-in id", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     discoverMock.mockResolvedValue([

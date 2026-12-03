@@ -18,7 +18,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import type { ExecutionRuntime } from "./agents/agent-host.js";
+import type { ExecutionRuntime } from "./agents/execution-runtime.js";
 import type { HarnessRegistry } from "./agents/harness/harness-registry.js";
 import type { MultiplexerRegistry } from "./agents/multiplexer-registry.js";
 import { createPluginLoader, type LoadedPlugins } from "./plugin/loader.js";
@@ -107,6 +107,12 @@ export async function startSessionRuntime(
   // substitute for a multiplexer that does not host this process.
   if (!hosting.includes(runtime.multiplexer)) {
     return { kind: "unhosted", plugins, reason: NO_HOST_REASON };
+  }
+  // The layers this host needs over harnesses it names, applied now that it is
+  // the session's host: a host registered into every session declares them, so
+  // applying them earlier would hand them to a session it never runs.
+  for (const binding of runtime.harnessLayers ?? []) {
+    registries.harnesses.decorate(binding.id, binding.layer);
   }
   setRuntime(runtime);
   // The spawn store's session-backed mirror. Bound here, once the host decision is

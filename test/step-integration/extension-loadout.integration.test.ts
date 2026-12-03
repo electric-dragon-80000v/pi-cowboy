@@ -194,8 +194,11 @@ describe("step integration: a real pi process against the fake-openai stub", () 
       // the session loads its plugins, reports it has no pane to launch into,
       // and stays inactive. Registration itself must still have happened. "0"
       // rather than a delete: the run inherits this suite's own environment,
-      // which is inside herdr when the suite is run from a herdr pane.
+      // which is inside herdr when the suite is run from a herdr pane. The
+      // terminal address is cleared the same way, so a suite running inside a
+      // Herdr App terminal does not hand the run that host instead.
       ctx.runEnv.HERDR_ENV = "0";
+      ctx.runEnv.HC_TERMINAL_ID = "";
 
       const result = await runPiHeadless(
         [...piModelArgs(), "--no-session", "--print", PROMPT],

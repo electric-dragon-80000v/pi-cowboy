@@ -6,7 +6,7 @@
  * run inside herdr.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BUILTIN_MULTIPLEXER,
   createMultiplexerRegistry,
@@ -15,11 +15,18 @@ import {
 import { mergeDefaults } from "../src/config/config-io.js";
 import { validateRawLayer } from "../src/config/config-validation.js";
 
-describe("the multiplexer registry", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
+// Detection is environment-only, and the suite may itself run inside herdr or a
+// Herdr App terminal: both marks are cleared so a case states the host it means.
+beforeEach(() => {
+  vi.stubEnv("HERDR_ENV", "");
+  vi.stubEnv("HC_TERMINAL_ID", "");
+});
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("the multiplexer registry", () => {
   /** A plugin multiplexer whose host answer is fixed. */
   function pluginMultiplexer(id: string, hosts: boolean) {
     return {
@@ -103,7 +110,7 @@ describe("the multiplexer registry", () => {
       BUILTIN_MULTIPLEXER,
     );
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("the built-in multiplexer owns that id"),
+      expect.stringContaining("a built-in multiplexer owns that id"),
     );
     warn.mockRestore();
   });

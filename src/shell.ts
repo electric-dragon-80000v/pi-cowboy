@@ -13,7 +13,7 @@ import {
   type Model,
 } from "@earendil-works/pi-ai";
 import type { AgentManager } from "./agents/agent-manager.js";
-import type { ExecutionRuntime } from "./agents/agent-host.js";
+import type { ExecutionRuntime } from "./agents/execution-runtime.js";
 import type { AgentConfig } from "./agents/types.js";
 import type { OrchestratorConfig } from "./templates/orchestrators/types.js";
 import type { SpawnCoordinator } from "./spawn/spawn-coordinator.js";

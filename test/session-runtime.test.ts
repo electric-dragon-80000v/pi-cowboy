@@ -16,6 +16,7 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { NO_HOST_REASON } from "../src/host-multiplexer.js";
+import { getHarnessRegistry } from "../src/shell.js";
 
 const shellState = vi.hoisted(() => ({
   store: undefined as unknown,
@@ -123,7 +124,10 @@ beforeEach(() => {
   made.push(dir);
   process.env.PATH = dir;
   // A hosted session by default: the cases about the host answer override this.
+  // The terminal address is cleared so the herdr-app built-in cannot claim a
+  // case that means to have no host, however this suite itself is running.
   vi.stubEnv("HERDR_ENV", "1");
+  vi.stubEnv("HC_TERMINAL_ID", "");
   shellState.runtime = undefined;
   plugin.multiplexerId = undefined;
   plugin.multiplexerHosts = true;
@@ -211,6 +215,88 @@ describe("startSessionRuntime", () => {
 
     expect(boot.kind).toBe("unhosted");
     expect(shellState.runtime).toBeUndefined();
+  });
+
+  /** A pane that records which steer surface the message reached. */
+  function steeringPane(writes: string[]) {
+    return {
+      kind: "herdr-app",
+      run: async () => {},
+      sendKeys: async () => {},
+      waitForOutput: async () => {},
+      foregroundPid: async () => 4242,
+      submit: async (_paneId: string, text: string, pid: number) => {
+        writes.push(`submit ${pid} ${text}`);
+      },
+      promptAgent: async () => {
+        writes.push("promptAgent");
+        return { kind: "submitted" as const };
+      },
+    };
+  }
+
+  /** One steer into `pane`, addressed as every harness's steer expects. */
+  function steerRequest(pane: unknown) {
+    return {
+      pi: {} as ExtensionAPI,
+      pane,
+      paneId: "t7",
+      message: "tighten the loop",
+      signal: new AbortController().signal,
+      staged: {
+        systemPromptFile: "/staged/system.md",
+        taskFile: "/staged/task.md",
+        resultFile: "/staged/result.md",
+      },
+    } as never;
+  }
+
+  it("lays a host's own harness layers over the harness once it hosts", async () => {
+    // Herdr App sets the terminal address and, unlike a herdr pane, no legacy mark.
+    vi.stubEnv("HERDR_ENV", "");
+    vi.stubEnv("HC_TERMINAL_ID", "t7");
+    shellState.store = fakeStore({ multiplexer: "herdr-app" });
+
+    const boot = await startSessionRuntime(
+      {} as ExtensionAPI,
+      context(vi.fn()),
+    );
+
+    expect(boot.kind).toBe("hosted");
+    if (boot.kind !== "hosted") return;
+    expect(boot.runtime.multiplexer).toBe("herdr-app");
+    expect(boot.runtime.harnessLayers).toHaveLength(1);
+
+    const writes: string[] = [];
+    const outcome = await getHarnessRegistry()
+      .require("opencode")
+      .steer(steerRequest(steeringPane(writes)));
+
+    expect(outcome).toEqual({ kind: "submitted" });
+    // The host's layer pastes through the pane; opencode's own steer would ask
+    // the agent surface instead.
+    expect(writes).toEqual(["submit 4242 tighten the loop"]);
+  });
+
+  it("leaves another host's harnesses as they were", async () => {
+    shellState.store = fakeStore();
+
+    const boot = await startSessionRuntime(
+      {} as ExtensionAPI,
+      context(vi.fn()),
+    );
+
+    expect(boot.kind).toBe("hosted");
+    if (boot.kind !== "hosted") return;
+    expect(boot.runtime.multiplexer).toBe("herdr");
+    expect(boot.runtime.harnessLayers).toBeUndefined();
+
+    const writes: string[] = [];
+    await getHarnessRegistry()
+      .require("opencode")
+      .steer(steerRequest(steeringPane(writes)));
+
+    expect(writes).toEqual(["promptAgent"]);
   });
 
   it("names every configured harness and multiplexer id that nothing registered", async () => {

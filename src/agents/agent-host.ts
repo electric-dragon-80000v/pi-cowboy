@@ -7,8 +7,8 @@
  * observation, path spelling) — the multiplexer vocabulary cleanup and status read.
  * HerdrHostRef/AgentHostRef: host address. CheckoutBinding/ViewRequest: placement input.
  * DeliverOutcome: what a prompt submission did. HostObservation: live agent state.
- * LiveAttempt: conflict identity for dedup. ExecutionRuntime: host + view + pane +
- * placements for one parent session.
+ * LiveAttempt: conflict identity for dedup. The assembled runtime (host, view,
+ * pane, placements) is execution-runtime.ts.
  */
 
 import type { HostMultiplexer } from "../host-multiplexer.js";
@@ -284,16 +284,4 @@ export interface AgentHost {
   ): Promise<boolean>;
   /** Live attempts for a task slug (survives parent reload); a failed probe returns [] so availability never blocks spawning. */
   findAttempts(taskSlug: string): Promise<LiveAttempt[]>;
-}
-
-/** One multiplexer's host + view + pane control + placement catalog, built once per parent session. */
-export interface ExecutionRuntime {
-  readonly host: AgentHost;
-  readonly view: AgentView;
-  /** The pane surface every harness this session launches under prepares through. */
-  readonly pane: PaneControl;
-  /** The multiplexer's view of the placements it owns (discovery, observation, path spelling). */
-  readonly placements: PlacementCatalog;
-  /** The multiplexer id this runtime was built from; the value a persisted address records. */
-  readonly multiplexer: AgentMultiplexer;
 }

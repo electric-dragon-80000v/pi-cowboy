@@ -26,6 +26,7 @@ import type { MultiplexerRegistry } from "../agents/multiplexer-registry.js";
 import { errorMessage } from "../utils.js";
 import type { CowboyPluginApi, CowboyPluginFactory } from "./contract.js";
 import { discoverPluginPackages, type DiscoveredPlugin } from "./discovery.js";
+import { supersededPlugin } from "./superseded.js";
 
 /** Where a loader reports a skipped plugin; a UI sink in production. */
 export type PluginNoticeSink = (message: string, kind: "warning") => void;
@@ -113,6 +114,18 @@ export function createPluginLoader(registries: PluginRegistries): PluginLoader {
       discovered = [];
     }
     for (const plugin of discovered) {
+      const superseded = supersededPlugin(plugin.name);
+      if (superseded !== undefined) {
+        // The base ships this package's multiplexer. Loading it would be refused
+        // the id and still layer everything else it registers — a harness
+        // decoration, for one — over the built-in that won, so it is skipped
+        // before its module runs.
+        notify(
+          `[cowboy] plugin "${plugin.name}" is superseded by the built-in "${superseded.multiplexer}" multiplexer and was skipped; remove it with 'pi uninstall ${superseded.uninstall}'.`,
+          "warning",
+        );
+        continue;
+      }
       // A plugin's own registrations are rolled back on their own if its factory
       // throws, leaving the plugins loaded before it untouched.
       const mark = undos.length;

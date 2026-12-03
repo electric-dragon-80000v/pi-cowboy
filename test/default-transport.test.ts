@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAgentManagerTransport } from "../src/agents/agent-manager.js";
-import type { ExecutionRuntime } from "../src/agents/agent-host.js";
+import type { ExecutionRuntime } from "../src/agents/execution-runtime.js";
 import { FileDeliverable } from "../src/subagent/deliverable.js";
 
 let madeDir: string | undefined;

@@ -26,6 +26,7 @@ describe("getHostMultiplexer", () => {
 
   it("answers undefined outside every multiplexer", () => {
     vi.stubEnv("HERDR_ENV", "");
+    vi.stubEnv("HC_TERMINAL_ID", "");
 
     expect(getHostMultiplexer()).toBeUndefined();
   });
@@ -34,6 +35,7 @@ describe("getHostMultiplexer", () => {
     // Only the exact value herdr writes counts; another process setting the
     // variable for its own reasons must not make the extension activate.
     vi.stubEnv("HERDR_ENV", "0");
+    vi.stubEnv("HC_TERMINAL_ID", "");
 
     expect(getHostMultiplexer()).toBeUndefined();
   });
@@ -42,6 +44,7 @@ describe("getHostMultiplexer", () => {
 describe("multiplexerHosts", () => {
   it("answers for one multiplexer, which is what the built-in registration wires", () => {
     vi.stubEnv("HERDR_ENV", "1");
+    vi.stubEnv("HC_TERMINAL_ID", "");
     expect(multiplexerHosts("herdr")).toBe(true);
 
     vi.stubEnv("HERDR_ENV", "");

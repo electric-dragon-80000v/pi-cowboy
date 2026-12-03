@@ -33,7 +33,7 @@ import {
   createSpawnVerification,
   type Verdict,
 } from "./agents/spawn-verification.js";
-import type { ExecutionRuntime } from "./agents/agent-host.js";
+import type { ExecutionRuntime } from "./agents/execution-runtime.js";
 import type { SpawnRecord } from "./agents/spawn-record.js";
 import { FileDeliverable } from "./subagent/deliverable.js";
 import { getAgentSpawns } from "./shell.js";

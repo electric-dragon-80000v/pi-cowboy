@@ -12,12 +12,12 @@ import type {
   AgentHost,
   AgentHostRef,
   DeliverOutcome,
-  ExecutionRuntime,
   AgentView,
   PaneControl,
   PlacementCatalog,
   ViewRequest,
 } from "../agents/agent-host.js";
+import type { ExecutionRuntime } from "../agents/execution-runtime.js";
 import { errorMessage } from "../utils.js";
 import { HERDR } from "../host-multiplexer.js";
 import {
