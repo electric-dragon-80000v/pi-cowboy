@@ -41,6 +41,15 @@ export const DEFAULT_AGENT_TYPE = "general-purpose";
 export const DEFAULT_ORCHESTRATOR_NAME = "default";
 
 /**
+ * How a spawn delivers its result: `auto` has the agent write its result file
+ * when the task ends, `manual` names the file but has it written only when the
+ * user asks.
+ */
+export type OrchestrateMode = "auto" | "manual";
+
+export const DEFAULT_ORCHESTRATE_MODE: OrchestrateMode = "auto";
+
+/**
  * Model specification and associated thinking level for a subagent run.
  *
  * Variants:
@@ -142,6 +151,8 @@ export interface SpawnConfig extends RunTunables {
   invocation?: AgentInvocation;
   /** Captured verbatim at spawn time; every spawn carries a resolved template. */
   orchestration: OrchestratorConfig;
+  /** The reporting contract; absent means `auto`. */
+  orchestrate?: OrchestrateMode;
   /** Absent for parent-cwd runs, where the host is created at launch. */
   hostRef?: AgentHostRef;
 }
@@ -335,6 +346,8 @@ interface AgentDisplayInfo {
   taskSlug?: string;
   /** Captured verbatim at spawn time; every spawn carries a resolved template. */
   orchestration: OrchestratorConfig;
+  /** The spawn's reporting contract; absent reads as `auto`. */
+  orchestrate?: OrchestrateMode;
   /** Resolved spawn params, captured for UI display. */
   invocation?: AgentInvocation;
   toolCallId?: string;

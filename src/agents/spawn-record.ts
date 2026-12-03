@@ -21,6 +21,7 @@ import type {
   AgentLifecycleState,
   AgentSpawn,
   AgentWorktree,
+  OrchestrateMode,
 } from "../types.js";
 import { SPAWN_ID_ALPHABET, SPAWN_ID_LENGTH } from "../spawn/spawn-id.js";
 import type { AgentInvocation } from "./types.js";
@@ -45,6 +46,7 @@ export interface SpawnRecordDisplay {
   readonly description: string;
   readonly taskSlug?: string;
   readonly orchestration: OrchestratorConfig;
+  readonly orchestrate?: OrchestrateMode;
   readonly invocation?: AgentInvocation;
   readonly worktree?: AgentWorktree;
 }
@@ -129,6 +131,9 @@ export function encodeSpawnRecord(spawn: AgentSpawn): SpawnRecord {
       ? {}
       : { taskSlug: spawn.display.taskSlug }),
     orchestration: copyOrchestration(spawn.display.orchestration),
+    ...(spawn.display.orchestrate === undefined
+      ? {}
+      : { orchestrate: spawn.display.orchestrate }),
     ...(spawn.display.invocation === undefined
       ? {}
       : { invocation: { ...spawn.display.invocation } }),
@@ -200,6 +205,9 @@ export function spawnFromRecord(record: SpawnRecord): AgentSpawn {
       type: record.display.type,
       description: record.display.description,
       orchestration: record.display.orchestration,
+      ...(record.display.orchestrate === undefined
+        ? {}
+        : { orchestrate: record.display.orchestrate }),
       ...(record.display.taskSlug === undefined
         ? {}
         : { taskSlug: record.display.taskSlug }),
@@ -377,6 +385,7 @@ const RecordSchema: z.ZodType<SpawnRecord> = z.object({
     description: z.string(),
     taskSlug: z.string().optional(),
     orchestration: OrchestrationSchema,
+    orchestrate: z.enum(["auto", "manual"]).optional(),
     invocation: InvocationSchema.optional(),
     worktree: WorktreeSchema.optional(),
   }),

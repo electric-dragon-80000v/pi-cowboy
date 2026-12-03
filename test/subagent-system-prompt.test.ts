@@ -93,6 +93,7 @@ function baseOptions(
     globalIncludeContextFiles: false,
     worktreePath: "/worktrees/cow-review-a1",
     expectedBranch: "cow-review-a1",
+    orchestrate: "auto",
     resultFile: "/tmp/pi-cowboy/spawn-1/result.md",
     notify: vi.fn(),
     ...overrides,
@@ -211,12 +212,41 @@ describe("buildSubagentSystemPrompt spawn contract", () => {
       "write your complete final answer, once, to the file:",
     );
     expect(prompt).toContain("/tmp/pi-cowboy/spawn-1/result.md");
+    expect(prompt).toContain("Update the file each time you make a commit");
     // The child is told what a post-write correction costs: a second report.
-    expect(prompt).toContain("That write is your last action.");
+    expect(prompt).toContain("the final write is your last action.");
     expect(prompt).toContain(
       "an edit or a rewrite after it is announced to the parent as a separate report",
     );
     expect(prompt).toContain("then reply with a one-line confirmation");
+  });
+
+  it("names the result file under manual, but writes it only when asked", async () => {
+    const { prompt } = await build({ orchestrate: "manual" });
+
+    expect(prompt).toContain("## Your report");
+    expect(prompt).toContain("/tmp/pi-cowboy/spawn-1/result.md");
+    expect(prompt).toContain("Do not write that file on your own");
+    expect(prompt).toContain(
+      "the user explicitly asks you to update the result file",
+    );
+    expect(prompt).not.toContain("asks for a report");
+    // Auto's submission contract is what manual withholds.
+    expect(prompt).not.toContain("the final write is your last action.");
+    expect(prompt).not.toContain("Update the file each time you make a commit");
+    expect(prompt).not.toContain(
+      "write your complete final answer, once, to the file:",
+    );
+  });
+
+  it("keeps the orchestrator's guidance under manual", async () => {
+    const { prompt } = await build({
+      orchestrate: "manual",
+      agentGuidance: "Review your own diff before committing.",
+    });
+
+    expect(prompt).toContain("## Orchestrator Guidance");
+    expect(prompt).toContain("Review your own diff before committing.");
   });
 
   it("makes mid-run steering outrank the original prompt and require disclosure", async () => {

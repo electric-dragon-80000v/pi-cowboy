@@ -901,6 +901,42 @@ describe("buildLaunchPlan orchestration guidance", () => {
 
     expect(system).not.toContain("## Orchestrator Guidance");
   });
+
+  it("withholds the automatic delivery contract under a manual spawn", async () => {
+    const { cwd, notify } = setup(undefined);
+    const pi = {
+      exec: vi.fn().mockResolvedValue({ code: 1, stdout: "" }),
+    } as unknown as ExtensionAPI;
+    const ctx = {
+      cwd,
+      getSystemPrompt: () => "parent prompt",
+      ui: { notify },
+    } as unknown as ExtensionContext;
+
+    const plan = await buildLaunchPlan(
+      pi,
+      ctx,
+      "general-purpose",
+      "do the task",
+      {
+        description: "test task",
+        agentId: "runner-manual",
+        harness: resolveHarnessType("general-purpose"),
+        cwd,
+        agentGuidance: "Review your own diff before committing.",
+        orchestrate: "manual",
+      },
+    );
+    const system = readSystemPrompt(plan);
+
+    expect(system).toContain("## Your report");
+    expect(system).toContain(plan.launch.resultFile);
+    expect(system).toContain("Do not write that file on your own");
+    expect(system).toContain("## Orchestrator Guidance");
+    expect(system).toContain("Review your own diff before committing.");
+    expect(system).not.toContain("the final write is your last action.");
+    expect(system).not.toContain("Update the file each time you make a commit");
+  });
 });
 
 describe("buildLaunchPlan system prompt split", () => {
@@ -975,7 +1011,8 @@ describe("buildLaunchPlan system prompt split", () => {
     );
     expect(system).toContain(plan.launch.resultFile);
     // The parent reads the deliverable back on this exact wording.
-    expect(system).toContain("That write is your last action.");
+    expect(system).toContain("the final write is your last action.");
+    expect(system).toContain("Update the file each time you make a commit");
     expect(readTask(plan)).toBe("do the task");
   });
 

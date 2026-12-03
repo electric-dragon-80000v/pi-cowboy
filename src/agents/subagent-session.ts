@@ -42,15 +42,17 @@ import type {
   ConcurrencyPools,
   PoolReservation,
 } from "../concurrency-pools.js";
-import type {
-  AgentLaunchState,
-  AgentSpawn,
-  ModelChoice,
-  SpawnConfig,
-  StopInitiator,
-  WorktreeRetentionReason,
+import {
+  DEFAULT_ORCHESTRATE_MODE,
+  lifecycleResult,
+  lifecycleStatus,
+  type AgentLaunchState,
+  type AgentSpawn,
+  type ModelChoice,
+  type SpawnConfig,
+  type StopInitiator,
+  type WorktreeRetentionReason,
 } from "../types.js";
-import { lifecycleResult, lifecycleStatus } from "../types.js";
 import { errorMessage, modelChoiceKey } from "../utils.js";
 import {
   provisionOwnedCheckout,
@@ -162,6 +164,7 @@ export function buildAgentSpawn(
         runInBackground: options.isBackground ?? true,
       },
       orchestration: options.orchestration,
+      orchestrate: options.orchestrate ?? DEFAULT_ORCHESTRATE_MODE,
       worktree: options.worktree,
     },
     execution: {
@@ -204,6 +207,7 @@ function attachArgs(spawn: AgentSpawn, harness: AnyHarnessId): SpawnArgs {
       description: spawn.display.description,
       taskSlug: spawn.display.taskSlug,
       orchestration: spawn.display.orchestration,
+      orchestrate: spawn.display.orchestrate,
       worktree: spawn.display.worktree,
       hostRef: spawn.execution.host,
       harness,
@@ -1107,6 +1111,7 @@ export class SubagentSession {
           ...(continuation === undefined ? {} : { continuation }),
           worktree: options.worktree,
           agentGuidance: options.orchestration.guidance,
+          orchestrate: options.orchestrate,
         },
       );
       const launch: AgentLaunchState = { resultFile: plan.launch.resultFile };

@@ -36,8 +36,9 @@ export const DEFAULT_ORCHESTRATORS: Record<string, OrchestratorConfig> = {
   default: {
     name: "default",
     displayName: "Default",
-    // The cues already carry the delegation/merge/cleanup wording, so a default delegation adds no guidance section.
-    guidance: "Update your report file each time you make a commit",
+    // Cues carry the delegation/merge/cleanup wording; when and how to report
+    // belongs to the prompt's delivery contract, not to template guidance.
+    guidance: "",
     cues: {
       spawned: SPAWNED_CUE,
       queued: QUEUED_CUE,

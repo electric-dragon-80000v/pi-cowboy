@@ -42,6 +42,7 @@ function fullSpawn(): AgentSpawn {
       description: "fix the login flow",
       taskSlug: "fix-login-flow",
       orchestration: TEST_ORCHESTRATION,
+      orchestrate: "manual",
       invocation: {
         modelName: "sonnet",
         thinkingLevel: "high",
@@ -137,6 +138,7 @@ describe("spawnFromRecord", () => {
       description: original.display.description,
       taskSlug: original.display.taskSlug,
       orchestration: original.display.orchestration,
+      orchestrate: original.display.orchestrate,
       invocation: original.display.invocation,
       worktree: original.display.worktree,
     });

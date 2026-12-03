@@ -137,6 +137,7 @@ export function spawnWizardLevel(
           prompt,
           description,
           orchestration,
+          orchestrate: configuration.orchestrate,
           modelChoice: configuration.modelChoice,
           worktree: runWorktree,
           hostRef: sandbox?.hostRef,

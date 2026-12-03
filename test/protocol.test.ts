@@ -275,9 +275,7 @@ describe("DelegationProtocol.parse", () => {
       ctx(),
       "",
     );
-    expect(plain.intent.orchestrator.guidance).toBe(
-      "Update your report file each time you make a commit",
-    );
+    expect(plain.intent.orchestrator.guidance).toBe("");
   });
 
   it("freezes the validated intent", async () => {

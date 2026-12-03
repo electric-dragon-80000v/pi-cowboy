@@ -256,6 +256,7 @@ describe("Spawn wizard — options screen", () => {
       { label: "Model", value: "(no model)" },
       { label: "Background", value: "ON" },
       { label: "Fork session", value: "No" },
+      { label: "Orchestrate", value: "auto" },
       { label: "Thinking level", value: "(none)" },
       { label: "Description", value: "" },
     ]);
@@ -373,6 +374,7 @@ describe("Spawn wizard — spawn", () => {
       prompt: "Do the thing",
       description: "Do the thing",
       runInBackground: true,
+      orchestrate: "auto",
     });
     // Parent-cwd run: no worktree coordinates ride along.
     expect(call.args.worktree).toBeUndefined();
@@ -517,6 +519,25 @@ describe("Spawn wizard — spawn", () => {
     expect(spawnCalls).toHaveLength(1);
     expect(spawnCalls[0]!.args.fork).toBe(true);
     expect(spawnCalls[0]!.invocation.fork).toBe(true);
+  });
+
+  it("runs a manual spawn when the Orchestrate row is toggled", async () => {
+    const session = openWizard();
+    await toSpawnOptions(session);
+
+    session.focus("Orchestrate");
+    session.press(KEY.enter);
+    await session.settle();
+
+    expect(session.rows()).toContainEqual({
+      label: "Orchestrate",
+      value: "manual",
+    });
+
+    await spawnWith(session, { prompt: "Do the thing" });
+
+    expect(spawnCalls).toHaveLength(1);
+    expect(spawnCalls[0]!.args.orchestrate).toBe("manual");
   });
 
   it("passes what the option rows were edited to", async () => {

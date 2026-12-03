@@ -24,7 +24,7 @@ import type {
   SubagentType,
   SystemPromptMode,
 } from "../agents/types.js";
-import type { EnvInfo } from "../types.js";
+import type { EnvInfo, OrchestrateMode } from "../types.js";
 import { buildOrchestrationGuidance } from "../templates/orchestrators/briefing-section.js";
 import {
   buildAgentPrompt,
@@ -223,11 +223,26 @@ function buildSteeringInstructions(): string {
 
 /**
  * Deliverable contract: the path the child writes to, in the wording the parent
- * reads back. The write is the submission, never a draft: the parent announces
- * the file as soon as it stops changing, so a report the child proofreads and
- * corrects after writing it arrives as a second report.
+ * reads back. Under `auto` the write is the submission, never a draft: the
+ * parent announces the file as soon as it stops changing, so a report the child
+ * proofreads and corrects after writing it arrives as a second report. Under
+ * `manual` the path is still named but the write waits for an explicit request.
  */
-function buildResultInstruction(resultFile: string): string {
+function buildResultInstruction(
+  resultFile: string,
+  orchestrate: OrchestrateMode,
+): string {
+  if (orchestrate === "manual") {
+    return [
+      "",
+      "## Your report",
+      "",
+      "This run is tracked, but its result file is written only on request. If the user explicitly asks you to update the result file, write your complete final answer to it:",
+      resultFile,
+      "",
+      "Do not write that file on your own. The parent session reads it as the deliverable as soon as it stops changing, so leave it unwritten unless the user explicitly asks you to update the result file.",
+    ].join("\n");
+  }
   return [
     "",
     "## Your report",
@@ -235,7 +250,7 @@ function buildResultInstruction(resultFile: string): string {
     "When the task is done — every change committed, every check run — write your complete final answer, once, to the file:",
     resultFile,
     "",
-    "That write is your last action. The parent session reads the file as your deliverable as soon as it stops changing, so an edit or a rewrite after it is announced to the parent as a separate report. Verify before you write, not after; then reply with a one-line confirmation.",
+    "Update the file each time you make a commit so the orchestrator can follow progress; the final write is your last action. The parent session reads the file as your deliverable as soon as it stops changing, so an edit or a rewrite after it is announced to the parent as a separate report. Verify before you write, not after; then reply with a one-line confirmation.",
   ].join("\n");
 }
 
@@ -263,6 +278,8 @@ export interface SubagentSystemPromptOptions {
   expectedBranch?: string;
   /** Orchestration template guidance — rendered last and verbatim. */
   agentGuidance?: string;
+  /** How this spawn delivers its result. */
+  orchestrate: OrchestrateMode;
   /** Absolute path the child writes its deliverable to. */
   resultFile: string;
   /** Warning sink for prompt-source failures. */
@@ -310,7 +327,7 @@ export async function buildSubagentSystemPrompt(
       options.expectedBranch,
     ),
     buildSteeringInstructions(),
-    buildResultInstruction(options.resultFile),
+    buildResultInstruction(options.resultFile, options.orchestrate),
     buildOrchestrationGuidance(options.agentGuidance),
   ]);
 }

@@ -13,7 +13,11 @@ import {
   type Component,
   type SettingItem,
 } from "@earendil-works/pi-tui";
-import type { ModelChoice } from "../../types.js";
+import {
+  DEFAULT_ORCHESTRATE_MODE,
+  type ModelChoice,
+  type OrchestrateMode,
+} from "../../types.js";
 import type { Theme } from "../types.js";
 import { selectable } from "../../availability.js";
 import type { AnyHarnessId } from "../../agents/harness.js";
@@ -72,6 +76,8 @@ export interface SpawnConfiguration {
   description: string;
   fork: boolean;
   runInBackground: boolean;
+  /** Whether the agent writes its result file on its own. */
+  orchestrate: OrchestrateMode;
 }
 
 /**
@@ -163,6 +169,7 @@ export async function buildSpawnOptions(
   let currentThinking = seedThinking(selectedType, selectedHarness);
   let currentBackground: boolean = true;
   let forkState: boolean = getAgentConfig(selectedType)?.fork ?? false;
+  let orchestrate: OrchestrateMode = DEFAULT_ORCHESTRATE_MODE;
   // A new worktree is the default, and its name is asked after Spawn.
   let worktreeChoice: WorktreePick = worktrees
     ? { kind: "new" }
@@ -218,6 +225,7 @@ export async function buildSpawnOptions(
             description: currentDescription,
             fork: forkState,
             runInBackground: currentBackground,
+            orchestrate,
           });
           return CLOSED_SUBMENU;
         },
@@ -331,6 +339,14 @@ export async function buildSpawnOptions(
         description: "Fork the parent session context into the subagent",
         values: ["Yes", "No"],
       },
+      {
+        id: "orchestrate",
+        label: "Orchestrate",
+        currentValue: orchestrate,
+        description:
+          "auto: delivers a result file on completion; manual: delivers a result file only when asked by the user",
+        values: ["auto", "manual"],
+      },
       ...(worktrees
         ? [
             buildWorktreeRow(worktrees, {
@@ -385,6 +401,9 @@ export async function buildSpawnOptions(
         break;
       case "fork":
         forkState = newValue === "Yes";
+        break;
+      case "orchestrate":
+        orchestrate = newValue === "manual" ? "manual" : "auto";
         break;
       case "description":
         currentDescription = newValue;

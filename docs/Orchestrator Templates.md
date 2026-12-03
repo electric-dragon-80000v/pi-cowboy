@@ -42,12 +42,12 @@ Every custom orchestrator template starts from the built-in `default` template, 
 
 ## Fields
 
-| Field          | Type              | Default                  | Description                                                                                                                      |
-| -------------- | ----------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `name`         | string (required) | (required)               | Template identifier used in configuration and layer merging.                                                                     |
-| `display_name` | string            | `name` (or inherited)    | Label shown in `/cowboy` > `Orchestrator`.                                                                                       |
-| `guidance`     | string            | inherited from `default` | Instructions appended verbatim as the final section of every spawned agent's system prompt. Set to `""` to clear inherited text. |
-| `[cues]`       | table             | inherited per event      | Mustache templates for the `spawned`, `queued`, and `settled` events.                                                            |
+| Field          | Type              | Default               | Description                                                                                                                      |
+| -------------- | ----------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | string (required) | (required)            | Template identifier used in configuration and layer merging.                                                                     |
+| `display_name` | string            | `name` (or inherited) | Label shown in `/cowboy` > `Orchestrator`.                                                                                       |
+| `guidance`     | string            | none                  | Instructions appended verbatim as the final section of every spawned agent's system prompt. Set to `""` to clear inherited text. |
+| `[cues]`       | table             | inherited per event   | Mustache templates for the `spawned`, `queued`, and `settled` events.                                                            |
 
 ## Cues
 

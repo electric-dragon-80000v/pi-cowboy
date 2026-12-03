@@ -23,7 +23,12 @@ import {
   subagentSystemFileFor,
   subagentTaskFileFor,
 } from "../paths.js";
-import { type AgentWorktree, type RunTunables } from "../types.js";
+import {
+  DEFAULT_ORCHESTRATE_MODE,
+  type AgentWorktree,
+  type OrchestrateMode,
+  type RunTunables,
+} from "../types.js";
 import { getHarnessRegistry, getStore } from "../shell.js";
 import {
   buildSubagentSystemPrompt,
@@ -254,6 +259,8 @@ interface LaunchExtras {
   worktree?: AgentWorktree;
   /** The subagent-facing guidance the resolved orchestration template declares, rendered as the system prompt's final block. */
   agentGuidance?: string;
+  /** The spawn's reporting contract; absent means `auto`. */
+  orchestrate?: OrchestrateMode;
   /** The session a handover's launch continues; absent for every other launch. */
   continuation?: HarnessContinuation;
 }
@@ -529,6 +536,7 @@ export async function buildLaunchPlan(
     worktreePath: options.worktree?.path,
     expectedBranch: options.worktree?.branch,
     agentGuidance: options.agentGuidance,
+    orchestrate: options.orchestrate ?? DEFAULT_ORCHESTRATE_MODE,
     resultFile,
     notify: bufferNotify,
   });
