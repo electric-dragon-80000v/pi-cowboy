@@ -55,6 +55,9 @@ export default defineConfig({
     // `exclude` override cannot silently drop `node_modules/` and start
     // collecting third-party tests.
     exclude: configDefaults.exclude,
+    // The developer's shell may be a pi or PiG session, and both export their
+    // name in AI_AGENT; the suite resolves pi's directories by default.
+    setupFiles: ["./test/setup-host-env.ts"],
     // Transformed modules are cached under `node_modules/.vitest-cache`, on the
     // checkout's own volume, instead of the tmp module copies vitest writes to
     // `os.tmpdir()` for the forks pool. On vitest 5.0.3 a failed tmp-copy write

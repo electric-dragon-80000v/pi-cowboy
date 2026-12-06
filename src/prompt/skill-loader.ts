@@ -5,8 +5,8 @@
  * Roots, in precedence order (first match wins by name):
  *   1. Ancestor .agents/skills (cwd → git root, root .md files filtered out)
  *   2. ~/.agents/skills (root .md files filtered out)
- *   3. ~/.pi/agent/skills (Pi's user default)
- *   4. <cwd>/.pi/skills (Pi's project default)
+ *   3. <agent dir>/skills (the host's user default)
+ *   4. <cwd>/<project dir>/skills (the host's project default)
  *
  * Root .md files are filtered out of .agents/skills because Pi's "agents"
  * mode (no root files) is not exported.
@@ -20,6 +20,7 @@ import {
   loadSkillsFromDir,
   type Skill,
 } from "@earendil-works/pi-coding-agent";
+import { agentDir, projectDirName } from "../paths.js";
 import { isUnsafeName } from "../utils.js";
 
 export interface InlinedSkill {
@@ -57,7 +58,7 @@ function loadAllSkills(cwd: string): Skill[] {
 
   const defaultsResult = loadSkills({
     cwd: resolvedCwd,
-    agentDir: join(homedir(), ".pi", "agent"),
+    agentDir: agentDir(),
     skillPaths: [],
     includeDefaults: true,
   });
@@ -153,7 +154,7 @@ export async function inlineSkills(
       return {
         name,
         description: "",
-        content: `(Skill "${name}" not found in .pi/skills/, .agents/skills/, or global skill locations)`,
+        content: `(Skill "${name}" not found in ${projectDirName()}/skills/, .agents/skills/, or global skill locations)`,
       };
     }
     try {
@@ -166,7 +167,7 @@ export async function inlineSkills(
       return {
         name,
         description: "",
-        content: `(Skill "${name}" not found in .pi/skills/, .agents/skills/, or global skill locations)`,
+        content: `(Skill "${name}" not found in ${projectDirName()}/skills/, .agents/skills/, or global skill locations)`,
       };
     }
   });

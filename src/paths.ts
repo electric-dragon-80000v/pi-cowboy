@@ -13,17 +13,59 @@ import pkg from "../package.json" with { type: "json" };
 
 export const EXTENSION_NAME = pkg.name;
 
+/** The override each host reads for its agent directory alone. */
 const AGENT_DIR_ENV_VAR = "PI_CODING_AGENT_DIR";
+const PIG_AGENT_DIR_ENV_VAR = "PIG_CODING_AGENT_DIR";
+
+/** The environment a directory resolution reads. */
+export type HostEnv = Readonly<Record<string, string | undefined>>;
+
+export type HostAgent = "pi" | "pig";
 
 /**
- * pi's agent dir, resolved locally so boot never imports pi's barrel.
- * Semantics match pi's own `getAgentDir`: the env override wins (with tilde
- * expansion), otherwise `~/.pi/agent`.
+ * The host running this process. Each host names itself for the processes it
+ * starts — PiG sets `AI_AGENT=pig`, pi sets `AI_AGENT=pi` — and a host that
+ * names nothing is treated as pi, so pi's layout stays the default.
  */
-export function agentDir(): string {
-  const override = process.env[AGENT_DIR_ENV_VAR];
+export function hostAgent(env: HostEnv = process.env): HostAgent {
+  return env.AI_AGENT === "pig" ? "pig" : "pi";
+}
+
+/** Whether the host keeps its state in pi's directories: pi always, PiG only in shared mode. */
+export function sharesPiDirectories(env: HostEnv = process.env): boolean {
+  return hostAgent(env) === "pi" || env.PIG_USE_PI_DIRS === "1";
+}
+
+/**
+ * The host's configuration root, under which every directory here is built:
+ * `~/.pi` for pi, `~/.pig` for PiG (moved by `PIG_HOME`, else
+ * `$XDG_CONFIG_HOME/pig`). PiG in shared mode is back under `~/.pi`.
+ */
+export function configRoot(env: HostEnv = process.env): string {
+  if (sharesPiDirectories(env)) return path.join(homedir(), ".pi");
+  const pigHome = env.PIG_HOME;
+  if (pigHome) return expandTilde(pigHome);
+  const xdgConfigHome = env.XDG_CONFIG_HOME;
+  if (xdgConfigHome) return path.join(expandTilde(xdgConfigHome), "pig");
+  return path.join(homedir(), ".pig");
+}
+
+/** The project resource directory the host reads: `.pi`, or `.pig` under PiG. */
+export function projectDirName(env: HostEnv = process.env): ".pi" | ".pig" {
+  return sharesPiDirectories(env) ? ".pi" : ".pig";
+}
+
+/**
+ * The host's agent dir, resolved locally so boot never imports pi's barrel.
+ * The override the host's own directories name wins (with tilde expansion),
+ * otherwise `agent` under the configuration root.
+ */
+export function agentDir(env: HostEnv = process.env): string {
+  const override = sharesPiDirectories(env)
+    ? env[AGENT_DIR_ENV_VAR]
+    : env[PIG_AGENT_DIR_ENV_VAR];
   if (override) return expandTilde(override);
-  return path.join(homedir(), ".pi", "agent");
+  return path.join(configRoot(env), "agent");
 }
 
 export function expandTilde(value: string): string {

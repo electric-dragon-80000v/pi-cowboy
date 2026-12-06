@@ -12,7 +12,7 @@ import type {
   ExtensionContext,
   SessionShutdownEvent,
 } from "@earendil-works/pi-coding-agent";
-import { agentDir } from "./paths.js";
+import { agentDir, projectDirName } from "./paths.js";
 import {
   registerAgents,
   setAgentScanDirs,
@@ -92,7 +92,7 @@ async function scanAndRegisterAgents(ctx: ExtensionContext): Promise<void> {
     ? path.join(ctx.cwd, ".agents", "agents")
     : "";
   const projectAgentDir = projectTrusted
-    ? path.join(ctx.cwd, ".pi", "agents")
+    ? path.join(ctx.cwd, projectDirName(), "agents")
     : "";
 
   // Scan dirs persist for on-demand discovery later in the session.
@@ -126,7 +126,7 @@ async function scanAndRegisterOrchestrators(
     ? path.join(ctx.cwd, ".agents", "orchestrators")
     : "";
   const projectOrchestratorDir = projectTrusted
-    ? path.join(ctx.cwd, ".pi", "orchestrators")
+    ? path.join(ctx.cwd, projectDirName(), "orchestrators")
     : "";
 
   // Scan dirs persist for on-demand discovery later in the session.
@@ -157,9 +157,9 @@ async function scanAndRegisterOrchestrators(
 async function loadSessionConfig(ctx: ExtensionContext): Promise<void> {
   // Fresh registries before the scan: a session never serves the templates registered by the session it replaced.
   setSessionTemplates(createSessionTemplates());
-  // Mirrors the .pi/agents scan-dir trust gate.
+  // Mirrors the agents scan-dir trust gate.
   const projectDir = ctx.isProjectTrusted()
-    ? path.join(ctx.cwd, ".pi")
+    ? path.join(ctx.cwd, projectDirName())
     : undefined;
   // The session's first read of the config files: the project layer is only
   // read once the trust gate above has decided which directory it is.

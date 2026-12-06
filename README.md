@@ -90,7 +90,7 @@ If you spawn more agents than your concurrency limit allows, the extras wait in 
 
 Each agent runs as a separate process in its own Herdr workspace, inside its own tab and terminal pane. You can switch to an agent's workspace at any time to watch its progress or steer it directly.
 
-On disk, each agent works in a dedicated Git worktree under `<agent dir>/pi-cowboy/worktrees/` (`~/.pi/agent` by default).
+On disk, each agent works in a dedicated Git worktree under `<agent dir>/pi-cowboy/worktrees/` (`~/.pi/agent` under pi, `~/.pig/agent` under PiG).
 
 ##### 3. Agent completion
 

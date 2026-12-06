@@ -28,7 +28,7 @@ import {
 } from "./types.js";
 import { validateRawLayer } from "./config-validation.js";
 
-/** File name of the config in the extension dir and a project's `.pi/<extension>` dir. */
+/** File name of the config in the extension dir and a project's `<project dir>/<extension>` dir. */
 const CONFIG_FILE_NAME = "config.json";
 
 /**
