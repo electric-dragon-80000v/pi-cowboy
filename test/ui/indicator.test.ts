@@ -65,9 +65,11 @@ import {
   type OverlayMount,
   type OverlayStubTheme,
 } from "../helpers/overlay-mounts.js";
+import { UI_EVENTS } from "../../src/ui/ui-events.js";
 import {
   getAgentSpawns,
-  getIndicatorMarker,
+  getEventBus,
+  getIndicatorMount,
   resetShell,
 } from "./shell-mock.js";
 import { createMemoryStore } from "./store.js";
@@ -77,6 +79,10 @@ vi.mock("../../src/shell.js", () => import("./shell-mock.js"));
 
 /** A rendered frame's width, which the marker ignores: the overlay sizes it. */
 const TERMINAL_WIDTH = 80;
+
+function mountedMarker(): PresenceMarker | null {
+  return getIndicatorMount().marker;
+}
 
 /** The grass the plain-text blocks below are read through: no colour at all. */
 const plainGrass: BackgroundColor = (text) => text;
@@ -218,6 +224,12 @@ function fakeUi(): { ui: ExtensionUIContext; mounts: OverlayMount[] } {
     },
   } as unknown as ExtensionUIContext;
   return { ui, mounts };
+}
+
+/** The marker mounts from a timer, after the call that asked for it returns. */
+async function mounted(): Promise<void> {
+  if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+  else await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 /** A mount's static overlay options, whose getters are read per frame. */
@@ -1132,6 +1144,25 @@ describe("PresenceMarker", () => {
     expect(requestRender).toHaveBeenCalledWith(true);
   });
 
+  it("leaves both overlays to a dying screen when discarded, and still stops the poll", () => {
+    vi.useFakeTimers();
+    const countLiveAgents = vi.fn(() => 3);
+    const { marker, requestRender } = markerOver(fleet(countLiveAgents));
+    marker.render();
+    const cowboy = handleRecorder();
+    const pasture = handleRecorder();
+    marker.attachCowboy(cowboy.handle);
+    marker.attachPasture(pasture.handle);
+
+    marker.dispose("discard");
+
+    expect(cowboy.hidden()).toBe(false);
+    expect(pasture.hidden()).toBe(false);
+    expect(requestRender).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(2_000);
+    expect(countLiveAgents).toHaveBeenCalledTimes(1);
+  });
+
   it("asks for no full re-render when taken down with nothing drawn", () => {
     const { marker, requestRender } = markerOver(fleet(0));
     marker.render();
@@ -1202,10 +1233,11 @@ describe("PresenceMarker", () => {
 });
 
 describe("showExtensionIndicator", () => {
-  it("mounts the cowboy and the pasture as two non-capturing overlays, top-right", () => {
+  it("mounts the cowboy and the pasture as two non-capturing overlays, top-right", async () => {
     const { ui, mounts } = fakeUi();
 
     showExtensionIndicator(ui);
+    await mounted();
 
     // The cowboy takes row 0 and the pasture the rows below him: each is an
     // overlay of its own, so either can be controlled on its own.
@@ -1222,11 +1254,12 @@ describe("showExtensionIndicator", () => {
     });
   });
 
-  it("gives the cowboy his own two columns, shifted over the pasture's middle one", () => {
+  it("gives the cowboy his own two columns, shifted over the pasture's middle one", async () => {
     vi.useFakeTimers();
     const { ui, mounts } = fakeUi();
     showExtensionIndicator(ui);
-    getIndicatorMarker()?.render();
+    await mounted();
+    mountedMarker()?.render();
 
     // pi reads both per frame: the cowboy's box never grows past his own marker,
     // and his shift follows the pasture under him.
@@ -1242,11 +1275,12 @@ describe("showExtensionIndicator", () => {
     expect(optionsOf(mounts[0]!).offsetX).toBe(-2);
   });
 
-  it("gives the pasture the width it draws, on the row under the cowboy's", () => {
+  it("gives the pasture the width it draws, on the row under the cowboy's", async () => {
     vi.useFakeTimers();
     const { ui, mounts } = fakeUi();
     showExtensionIndicator(ui);
-    getIndicatorMarker()?.render();
+    await mounted();
+    mountedMarker()?.render();
 
     expect(optionsOf(mounts[1]!).offsetY).toBe(1);
     expect(optionsOf(mounts[1]!).width).toBe(0);
@@ -1259,7 +1293,7 @@ describe("showExtensionIndicator", () => {
     expect(optionsOf(mounts[1]!).width).toBe(8);
   });
 
-  it("counts the shell's live agents into both halves", () => {
+  it("counts the shell's live agents into both halves", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     for (let cow = 0; cow < 4; cow += 1) {
       spawnSpawnedPhase(`herd${cow}`);
@@ -1267,6 +1301,7 @@ describe("showExtensionIndicator", () => {
     const { ui, mounts } = fakeUi();
 
     showExtensionIndicator(ui);
+    await mounted();
 
     expect(rendered(mounts[0]!.component.render(TERMINAL_WIDTH))).toEqual([
       indicatorMarker(),
@@ -1280,7 +1315,7 @@ describe("showExtensionIndicator", () => {
     );
   });
 
-  it("draws a dropping for a settled spawn, and takes it away when it is dropped", () => {
+  it("draws a dropping for a settled spawn, and takes it away when it is dropped", async () => {
     vi.useFakeTimers();
     vi.spyOn(Math, "random").mockReturnValue(0);
     const { ui } = fakeUi();
@@ -1288,7 +1323,8 @@ describe("showExtensionIndicator", () => {
     spawnAgent("settled", "settled");
 
     showExtensionIndicator(ui);
-    const marker = getIndicatorMarker()!;
+    await mounted();
+    const marker = mountedMarker()!;
     marker.render();
 
     expect(markerCells(marker, "cow")).toBe(1);
@@ -1301,14 +1337,15 @@ describe("showExtensionIndicator", () => {
     expect(markerCells(marker, "dropping")).toBe(0);
   });
 
-  it("draws no cow for an agent that is only queued", () => {
+  it("draws no cow for an agent that is only queued", async () => {
     vi.useFakeTimers();
     vi.spyOn(Math, "random").mockReturnValue(0);
     const { ui, mounts } = fakeUi();
     spawnAgent("queued", "queued");
 
     showExtensionIndicator(ui);
-    getIndicatorMarker()?.render();
+    await mounted();
+    mountedMarker()?.render();
 
     // A queued agent is not grazing yet, and settling is the only thing that
     // leaves a dropping, so there is no pasture at all.
@@ -1316,7 +1353,7 @@ describe("showExtensionIndicator", () => {
     expect(optionsOf(mounts[1]!).width).toBe(0);
   });
 
-  it("reads the grazing setting off the shell's store", () => {
+  it("reads the grazing setting off the shell's store", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     for (let cow = 0; cow < 4; cow += 1) {
       spawnSpawnedPhase(`herd${cow}`);
@@ -1325,6 +1362,7 @@ describe("showExtensionIndicator", () => {
     const { ui, mounts } = fakeUi();
 
     showExtensionIndicator(ui);
+    await mounted();
 
     expect(rendered(mounts[0]!.component.render(TERMINAL_WIDTH))).toEqual([
       indicatorMarker(),
@@ -1333,42 +1371,166 @@ describe("showExtensionIndicator", () => {
     expect(optionsOf(mounts[1]!).width).toBe(0);
   });
 
-  it("keeps the mounted marker, so the handles reaching it can take it down", () => {
+  it("keeps the mounted marker, so the handles reaching it can take it down", async () => {
     const { ui, mounts } = fakeUi();
 
     showExtensionIndicator(ui);
+    await mounted();
 
     // The cowboy's overlay is the marker itself; the pasture's reads it.
-    expect(getIndicatorMarker()).toBe(mounts[0]!.component);
+    expect(mountedMarker()).toBe(mounts[0]!.component);
     hideExtensionIndicator();
     expect(mounts.every((mount) => mount.hidden())).toBe(true);
   });
 
-  it("takes a previous marker's overlays down instead of stacking another", () => {
+  it("takes a previous marker's overlays down instead of stacking another", async () => {
     const { ui, mounts } = fakeUi();
 
     showExtensionIndicator(ui);
+    await mounted();
     showExtensionIndicator(ui);
+    await mounted();
 
     expect(mounts).toHaveLength(4);
     expect(mounts.slice(0, 2).every((mount) => mount.hidden())).toBe(true);
     expect(mounts.slice(2).every((mount) => mount.hidden())).toBe(false);
-    expect(getIndicatorMarker()).toBe(mounts[2]!.component);
+    expect(mountedMarker()).toBe(mounts[2]!.component);
+  });
+
+  it("mounts only the newest show while the first is still queued", async () => {
+    const { ui, mounts } = fakeUi();
+
+    showExtensionIndicator(ui);
+    showExtensionIndicator(ui);
+    await mounted();
+
+    expect(mounts).toHaveLength(2);
+    expect(mounts.every((mount) => mount.hidden())).toBe(false);
+    expect(mountedMarker()).toBe(mounts[0]!.component);
+  });
+});
+
+describe("the marker and the screens that take the ui", () => {
+  it("is taken down before a screen mounts and comes back after it closes", async () => {
+    const { ui, mounts } = fakeUi();
+    showExtensionIndicator(ui);
+    await mounted();
+    const bus = getEventBus();
+
+    // The menu emits this and waits for it before asking the host for its own
+    // screen; closing the overlays through the host is what leaves it the ui.
+    await bus.emit(UI_EVENTS.SCREEN_OPEN);
+    expect(mounts.every((mount) => mount.closed())).toBe(true);
+    expect(mounts.some((mount) => mount.hidden())).toBe(false);
+    expect(mountedMarker()).toBeNull();
+
+    await bus.emit(UI_EVENTS.SCREEN_CLOSE);
+    await mounted();
+
+    // A fresh pair of overlays, both of them on screen again.
+    expect(mounts).toHaveLength(4);
+    expect(mounts.slice(2).every((mount) => !mount.hidden())).toBe(true);
+  });
+
+  it("leaves a marker asked for under a screen off the screen until it closes", async () => {
+    const { ui, mounts } = fakeUi();
+    const bus = getEventBus();
+    showExtensionIndicator(ui);
+    await mounted();
+    await bus.emit(UI_EVENTS.SCREEN_OPEN);
+
+    // A session_start under the open screen must not mount over it.
+    showExtensionIndicator(ui);
+    await mounted();
+    expect(mounts).toHaveLength(2);
+
+    await bus.emit(UI_EVENTS.SCREEN_CLOSE);
+    await mounted();
+    expect(mounts).toHaveLength(4);
+  });
+
+  it("does not bring the marker back once it is hidden", async () => {
+    const { ui, mounts } = fakeUi();
+    const bus = getEventBus();
+    showExtensionIndicator(ui);
+    await mounted();
+    await bus.emit(UI_EVENTS.SCREEN_OPEN);
+
+    // The switch was turned off while the screen was up.
+    hideExtensionIndicator();
+    await bus.emit(UI_EVENTS.SCREEN_CLOSE);
+    await mounted();
+
+    expect(mounts).toHaveLength(2);
+    expect(mountedMarker()).toBeNull();
+  });
+
+  it("waits for the last of two screens before it comes back", async () => {
+    const { ui } = fakeUi();
+    const bus = getEventBus();
+    showExtensionIndicator(ui);
+    await mounted();
+
+    await bus.emit(UI_EVENTS.SCREEN_OPEN);
+    await bus.emit(UI_EVENTS.SCREEN_OPEN);
+    await bus.emit(UI_EVENTS.SCREEN_CLOSE);
+    await mounted();
+    expect(mountedMarker()).toBeNull();
+
+    await bus.emit(UI_EVENTS.SCREEN_CLOSE);
+    await mounted();
+    expect(mountedMarker()).not.toBeNull();
+  });
+
+  it("leaves the screen alone when a close arrives with no hold of its own", async () => {
+    const { ui, mounts } = fakeUi();
+    showExtensionIndicator(ui);
+    await mounted();
+    const marker = mountedMarker();
+
+    await getEventBus().emit(UI_EVENTS.SCREEN_CLOSE);
+    await mounted();
+
+    expect(mounts).toHaveLength(2);
+    expect(mountedMarker()).toBe(marker);
   });
 });
 
 describe("hideExtensionIndicator", () => {
-  it("forgets the marker it took down", () => {
+  it("forgets the marker it took down", async () => {
     const { ui, mounts } = fakeUi();
     showExtensionIndicator(ui);
+    await mounted();
 
     hideExtensionIndicator();
 
     expect(mounts.every((mount) => mount.hidden())).toBe(true);
-    expect(getIndicatorMarker()).toBeNull();
+    expect(mountedMarker()).toBeNull();
   });
 
   it("is a no-op while no marker is mounted", () => {
     expect(() => hideExtensionIndicator()).not.toThrow();
+  });
+
+  it("cancels a marker mount that is still queued", async () => {
+    const { ui, mounts } = fakeUi();
+    showExtensionIndicator(ui);
+
+    hideExtensionIndicator();
+    await mounted();
+
+    expect(mounts).toEqual([]);
+    expect(mountedMarker()).toBeNull();
+  });
+
+  it("discards the marker without hiding its overlays", async () => {
+    const { ui, mounts } = fakeUi();
+    showExtensionIndicator(ui);
+    await mounted();
+
+    hideExtensionIndicator("discard");
+
+    expect(mounts.every((mount) => !mount.hidden())).toBe(true);
+    expect(mountedMarker()).toBeNull();
   });
 });

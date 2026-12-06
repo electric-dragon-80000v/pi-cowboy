@@ -10,6 +10,7 @@ import * as path from "node:path";
 import type {
   ExtensionAPI,
   ExtensionContext,
+  SessionShutdownEvent,
 } from "@earendil-works/pi-coding-agent";
 import { agentDir } from "./paths.js";
 import {
@@ -42,6 +43,7 @@ import { isExtensionEnabled } from "./extension-toggle.js";
 import { hideExtensionIndicator } from "./ui/indicator.js";
 import {
   createSessionTemplates,
+  getIndicatorMount,
   getManagerOrNull,
   getCoordinatorOrNull,
   getRuntime,
@@ -230,53 +232,62 @@ export function setupEventListeners(pi: ExtensionAPI): void {
     }
   });
 
-  pi.on("session_shutdown", async (_event: unknown, ctx: ExtensionContext) => {
-    const currentManager = getManagerOrNull();
-    if (currentManager) {
-      // Active phases only: only in-flight work is a pane left running.
-      const active = currentManager.listAgents(ACTIVE_AGENT_PHASES);
-      if (active.length > 0 && ctx.hasUI) {
-        ctx.ui.notify(
-          `${active.length} subagent pane(s) left running in their panes (tracking stopped for the previous session)`,
-          "warning",
-        );
+  pi.on(
+    "session_shutdown",
+    async (event: SessionShutdownEvent, ctx: ExtensionContext) => {
+      const currentManager = getManagerOrNull();
+      if (currentManager) {
+        // Active phases only: only in-flight work is a pane left running.
+        const active = currentManager.listAgents(ACTIVE_AGENT_PHASES);
+        if (active.length > 0 && ctx.hasUI) {
+          ctx.ui.notify(
+            `${active.length} subagent pane(s) left running in their panes (tracking stopped for the previous session)`,
+            "warning",
+          );
+        }
       }
-    }
-    // Everything but the plugins goes down synchronously, before the first
-    // await: a session_start that lands while a plugin disposer runs must find a
-    // clean shell (no manager, no coordinator, no store) to wire its own into.
-    // Panes keep running in herdr — they are independent processes; only
-    // tracking stops.
-    getCoordinatorOrNull()?.dispose();
-    setCoordinator(null);
-    getStore().dispose();
-    currentManager?.dispose();
-    setManager(null);
-    // After the manager, whose disposal is what settles a queued run into the
-    // ended disposition a reload must find; before the first await, so no settle
-    // pass outlives the runtime its journal writes through.
-    const dyingJournal = journal;
-    journal = null;
-    dyingJournal?.dispose();
-    // The marker polls the spawn store on a timer, so it goes with the runtime
-    // that owns that store; a reload mounts a fresh one in its place.
-    hideExtensionIndicator();
-    // Then the plugins, while the session's runtime is still recorded so a
-    // disposer that wants the multiplexer can still reach it. Disposal also drops
-    // this load's registrations, so the next session starts clean. Only a
-    // runtime this shutdown still owns is cleared: one a replacement session has
-    // already set is not ours to take away.
-    // Captured and cleared *before* the await: a replacement session's start can
-    // land while the disposers run, and the handle it sets there must survive
-    // this shutdown finishing.
-    const dying = plugins;
-    plugins = null;
-    const runtime = getRuntime();
-    await dying?.dispose();
-    if (getRuntime() === runtime) setRuntime(null);
-    // The session's registries are not cleared here: disposal already undid this
-    // load's registrations, and the next session_start installs its own.
-  });
+      // Everything but the plugins goes down synchronously, before the first
+      // await: a session_start that lands while a plugin disposer runs must find a
+      // clean shell (no manager, no coordinator, no store) to wire its own into.
+      // Panes keep running in herdr — they are independent processes; only
+      // tracking stops.
+      getCoordinatorOrNull()?.dispose();
+      setCoordinator(null);
+      getStore().dispose();
+      currentManager?.dispose();
+      setManager(null);
+      // After the manager, whose disposal is what settles a queued run into the
+      // ended disposition a reload must find; before the first await, so no settle
+      // pass outlives the runtime its journal writes through.
+      const dyingJournal = journal;
+      journal = null;
+      dyingJournal?.dispose();
+      // The marker polls the spawn store on a timer, so it goes with the runtime
+      // that owns that store; a reload mounts a fresh one in its place. A quit
+      // shutdown runs after the terminal UI has stopped, and PiG answers an
+      // overlay hide only from that UI, so asking there would block forever: the
+      // handles are dropped, and the dying screen takes them with it.
+      // A screen still open at shutdown never closes, so its hold on the ui is
+      // dropped here rather than waited for.
+      getIndicatorMount().clearSuspension();
+      hideExtensionIndicator(event.reason === "quit" ? "discard" : "hide");
+      // Then the plugins, while the session's runtime is still recorded so a
+      // disposer that wants the multiplexer can still reach it. Disposal also drops
+      // this load's registrations, so the next session starts clean. Only a
+      // runtime this shutdown still owns is cleared: one a replacement session has
+      // already set is not ours to take away.
+      // Captured and cleared *before* the await: a replacement session's start can
+      // land while the disposers run, and the handle it sets there must survive
+      // this shutdown finishing.
+      const dying = plugins;
+      plugins = null;
+      const runtime = getRuntime();
+      await dying?.dispose();
+      if (getRuntime() === runtime) setRuntime(null);
+      // The session's registries are not cleared here: disposal already undid this
+      // load's registrations, and the next session_start installs its own.
+    },
+  );
 
   // Ensure the terminal cursor and buffer are ALWAYS restored when exiting
   process.on("exit", () => {

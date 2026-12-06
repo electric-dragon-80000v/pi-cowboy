@@ -20,7 +20,8 @@ import {
   SettingsList,
   type SettingItem,
 } from "@earendil-works/pi-tui";
-import { ownsUiFlow, setMenuSession } from "../../shell.js";
+import { getEventBus, ownsUiFlow, setMenuSession } from "../../shell.js";
+import { UI_EVENTS } from "../ui-events.js";
 import {
   LevelStack,
   type LevelSteps,
@@ -52,6 +53,24 @@ export class MenuSession {
    */
   async run(root: MenuLevel): Promise<void> {
     if (!ownsUiFlow(this.ctx)) return;
+    const bus = getEventBus();
+    // The screen is the only thing on the ui: whatever else draws there is
+    // taken down before the host is asked for it, and put back only once the
+    // host has closed it. Both are awaited, so the listeners have finished
+    // before the screen's own work starts; with nothing listening there is
+    // nothing to wait for, and the screen opens in this turn.
+    if (bus.has(UI_EVENTS.SCREEN_OPEN)) await bus.emit(UI_EVENTS.SCREEN_OPEN);
+    try {
+      await this.show(root);
+    } finally {
+      if (bus.has(UI_EVENTS.SCREEN_CLOSE)) {
+        await bus.emit(UI_EVENTS.SCREEN_CLOSE);
+      }
+    }
+  }
+
+  /** Mount the stack on one screen; resolves once the host has closed it. */
+  private async show(root: MenuLevel): Promise<void> {
     await new Promise<void>((resolve) => {
       let finished = false;
       const finish = (): void => {
@@ -74,9 +93,12 @@ export class MenuSession {
                 tui.requestRender();
               },
               done: () => {
-                // Only the flow that owns the ui may hand it back.
+                // Only the flow that owns the ui may hand it back. The run is
+                // not finished until the host has actually closed the screen:
+                // a command that answered while its screen was still closing
+                // would have that screen's call cancelled out from under it.
                 if (ownsUiFlow(this.ctx)) closeScreen();
-                finish();
+                else finish();
               },
             },
             { tui, theme, keybindings },
@@ -86,7 +108,13 @@ export class MenuSession {
           setMenuSession(this.ctx, this);
           return view;
         })
-        .then(() => resolve());
+        .then(
+          () => finish(),
+          // A host may take a screen back with an error, e.g. when it ends the
+          // request that opened it. The menu is gone either way; finishing here
+          // keeps the rejection from taking the extension process down.
+          () => finish(),
+        );
     });
   }
 

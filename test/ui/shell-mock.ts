@@ -19,7 +19,8 @@ import {
 } from "../../src/spawn/worktree-policy.js";
 import { unprobed, type Availability } from "../../src/availability.js";
 import { RepoLock } from "../../src/spawn/repo-lock.js";
-import type { PresenceMarker } from "../../src/ui/indicator.js";
+import { IndicatorMount } from "../../src/indicator-mount.js";
+import { EventBus } from "../../src/ui/ui-events.js";
 import type { ModelList } from "../../src/agents/harness.js";
 import type { HarnessModelCatalog } from "../../src/agents/harness/model-list-catalog.js";
 
@@ -49,7 +50,8 @@ export const shellState = {
   runtime: null as unknown,
   sessionTemplates: emptyTemplates(),
   agentSpawns: new AgentSpawnStore(),
-  indicatorMarker: null as PresenceMarker | null,
+  indicator: new IndicatorMount(),
+  eventBus: new EventBus(),
   repoLock: new RepoLock(),
   cowAvailability: unprobed() as Availability<WorktreeMaterialization>,
   cowAvailabilityClaim: 0,
@@ -95,7 +97,9 @@ export function resetShell(): void {
   shellState.runtime = null;
   shellState.sessionTemplates = emptyTemplates();
   shellState.agentSpawns = new AgentSpawnStore();
-  shellState.indicatorMarker = null;
+  shellState.indicator = new IndicatorMount();
+  // A new bus per case, so nothing a previous case bound answers this one.
+  shellState.eventBus = new EventBus();
   shellState.repoLock = new RepoLock();
   // A session teardown invalidates any probe still in flight, exactly as a new
   // probe does: a verdict from the previous test must not land in this one.
@@ -124,11 +128,8 @@ export const getRuntime = (): unknown => shellState.runtime;
 export const getSessionTemplates = (): SessionTemplates =>
   shellState.sessionTemplates;
 export const getAgentSpawns = (): AgentSpawnStore => shellState.agentSpawns;
-export const getIndicatorMarker = (): PresenceMarker | null =>
-  shellState.indicatorMarker;
-export const setIndicatorMarker = (marker: PresenceMarker | null): void => {
-  shellState.indicatorMarker = marker;
-};
+export const getIndicatorMount = (): IndicatorMount => shellState.indicator;
+export const getEventBus = (): EventBus => shellState.eventBus;
 export const getRepoLock = (): RepoLock => shellState.repoLock;
 export const getCowAvailability = (): Availability<WorktreeMaterialization> =>
   shellState.cowAvailability;
