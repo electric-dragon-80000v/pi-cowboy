@@ -61,6 +61,9 @@ export class MenuSession {
     // nothing to wait for, and the screen opens in this turn.
     if (bus.has(UI_EVENTS.SCREEN_OPEN)) await bus.emit(UI_EVENTS.SCREEN_OPEN);
     try {
+      // Another command can claim the ui while the open is awaited; a flow that
+      // lost it closes here, so the newer flow's screen is the one that mounts.
+      if (!ownsUiFlow(this.ctx)) return;
       await this.show(root);
     } finally {
       if (bus.has(UI_EVENTS.SCREEN_CLOSE)) {

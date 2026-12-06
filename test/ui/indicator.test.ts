@@ -1482,6 +1482,42 @@ describe("the marker and the screens that take the ui", () => {
     expect(mountedMarker()).not.toBeNull();
   });
 
+  it("makes every screen wait for the close already in flight", async () => {
+    const releases: Array<() => void> = [];
+    const mounts: OverlayMount[] = [];
+    const ui = {
+      custom: (
+        factory: Parameters<typeof recordOverlayMount>[0],
+        options?: OverlayCallOptions,
+      ) => {
+        mounts.push(recordOverlayMount(factory, options));
+        // The host answers the close only when the test says so.
+        return new Promise<void>((resolve) => releases.push(resolve));
+      },
+    } as unknown as ExtensionUIContext;
+
+    showExtensionIndicator(ui);
+    await mounted();
+    const bus = getEventBus();
+
+    const first = bus.emit(UI_EVENTS.SCREEN_OPEN);
+    let secondOpened = false;
+    const second = bus.emit(UI_EVENTS.SCREEN_OPEN).then(() => {
+      secondOpened = true;
+    });
+    // Enough turns for an event that was not held to have settled.
+    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+    // The second screen's event is held until the first close settles.
+    expect(secondOpened).toBe(false);
+
+    for (const release of releases) release();
+    await first;
+    await second;
+
+    expect(secondOpened).toBe(true);
+    expect(mounts.every((mount) => mount.closed())).toBe(true);
+  });
+
   it("leaves the screen alone when a close arrives with no hold of its own", async () => {
     const { ui, mounts } = fakeUi();
     showExtensionIndicator(ui);

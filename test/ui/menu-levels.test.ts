@@ -26,7 +26,7 @@ import {
   type MenuNavigation,
 } from "../../src/ui/menu/menu-levels.js";
 import { MenuSession } from "../../src/ui/menu/menu-session.js";
-import { getEventBus } from "../../src/shell.js";
+import { beginUiFlow, getEventBus } from "../../src/shell.js";
 import { UI_EVENTS } from "../../src/ui/ui-events.js";
 
 /** A body recording that it rendered, so a test can tell instances apart. */
@@ -85,6 +85,36 @@ describe("MenuSession", () => {
     await expect(
       new MenuSession(ctx).run(() => body("root")),
     ).resolves.toBeUndefined();
+  });
+
+  it("does not mount for a flow that lost the ui while the open was awaited", async () => {
+    const bus = getEventBus();
+    const holdOpen = deferred();
+    onTestFinished(
+      bus.on(UI_EVENTS.SCREEN_OPEN, async () => {
+        await holdOpen.promise;
+      }),
+    );
+    const mounted: string[] = [];
+    const ctx = {
+      ui: {
+        custom: () => {
+          mounted.push("screen");
+          return Promise.resolve(undefined);
+        },
+      },
+    } as unknown as ExtensionCommandContext;
+
+    beginUiFlow(ctx);
+    const run = new MenuSession(ctx).run(() => body("root"));
+    await settle();
+    // A newer command claims the ui while this one waits for its open.
+    beginUiFlow({});
+    holdOpen.release();
+    await settle();
+    await run;
+
+    expect(mounted).toEqual([]);
   });
 
   it("takes the ui alone: the screen opens after its listeners and closes after it", async () => {

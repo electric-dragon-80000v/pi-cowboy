@@ -722,9 +722,11 @@ function bindIndicatorEvents(): void {
   const bus = getEventBus();
   bus.on(UI_EVENTS.SCREEN_OPEN, async () => {
     // The hold is taken even with no marker up, so a show that lands under the
-    // screen waits for it instead of mounting over it. The screen is not asked
-    // for until the host has taken both overlays down.
-    if (indicator.suspend() === 1) await unmountMarker();
+    // screen waits for it instead of mounting over it. Every screen waits for
+    // the host close, not only the first: a second one that mounted while the
+    // first close was still pending would find the overlay slot still taken.
+    indicator.suspend();
+    await unmountMarker();
   });
   bus.on(UI_EVENTS.SCREEN_CLOSE, () => {
     // A close with no hold of its own is a screen another flow opened, and a
@@ -805,11 +807,25 @@ function mountMarker(ui: ExtensionUIContext): void {
  */
 async function unmountMarker(): Promise<void> {
   const indicator = getIndicatorMount();
+  // A close already in flight is the one this screen has to wait for; asking
+  // again would find no marker and return before the host had finished.
+  const pending = indicator.pendingUnmount;
+  if (pending !== null) {
+    await pending;
+    return;
+  }
   // A mount still queued belongs to the screen this call is making room for.
   indicator.claimMount();
   const marker = indicator.marker;
   indicator.marker = null;
-  await marker?.unmount();
+  if (marker === null) return;
+  const close = marker.unmount();
+  indicator.pendingUnmount = close;
+  try {
+    await close;
+  } finally {
+    if (indicator.pendingUnmount === close) indicator.pendingUnmount = null;
+  }
 }
 
 /**

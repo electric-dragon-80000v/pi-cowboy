@@ -17,6 +17,9 @@ export class IndicatorMount {
 
   private holds = 0;
 
+  /** The host close in flight: every screen opening behind it waits for the same one. */
+  pendingUnmount: Promise<void> | null = null;
+
   private eventsBound = false;
 
   get marker(): PresenceMarker | null {
@@ -63,6 +66,7 @@ export class IndicatorMount {
   /** A session can end with a screen still open, so its hold is dropped rather than released. */
   clearSuspension(): void {
     this.holds = 0;
+    this.pendingUnmount = null;
   }
 
   claimEventsBinding(): boolean {
