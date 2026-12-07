@@ -19,9 +19,9 @@
 import * as path from "node:path";
 import {
   DefaultPackageManager,
+  getAgentDir,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { agentDir } from "../paths.js";
 import { readPluginManifest } from "./manifest.js";
 
 /** One installed plugin package: its name, the source it was installed from, and its entry module. */
@@ -90,8 +90,8 @@ export async function discoverPluginPackages(
 ): Promise<DiscoveredPlugin[]> {
   const manager = new DefaultPackageManager({
     cwd,
-    agentDir: agentDir(),
-    settingsManager: SettingsManager.create(cwd, agentDir()),
+    agentDir: getAgentDir(),
+    settingsManager: SettingsManager.create(cwd, getAgentDir()),
   });
   return pluginsAmong(manager.listConfiguredPackages());
 }

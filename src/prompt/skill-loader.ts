@@ -16,11 +16,12 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
+  getAgentDir,
   loadSkills,
   loadSkillsFromDir,
   type Skill,
 } from "@earendil-works/pi-coding-agent";
-import { agentDir, projectDirName } from "../paths.js";
+import { projectDirName } from "../paths.js";
 import { isUnsafeName } from "../utils.js";
 
 export interface InlinedSkill {
@@ -58,7 +59,7 @@ function loadAllSkills(cwd: string): Skill[] {
 
   const defaultsResult = loadSkills({
     cwd: resolvedCwd,
-    agentDir: agentDir(),
+    agentDir: getAgentDir(),
     skillPaths: [],
     includeDefaults: true,
   });
