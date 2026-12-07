@@ -1,3 +1,10 @@
+# [0.50.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.49.2...v0.50.0) (2026-12-07)
+
+
+### Features
+
+* pig support (fixes [#68](https://github.com/electric-dragon-80000v/pi-cowboy/issues/68)) ([#69](https://github.com/electric-dragon-80000v/pi-cowboy/issues/69)) ([ae33fc7](https://github.com/electric-dragon-80000v/pi-cowboy/commit/ae33fc73e3bcdfcc788c4f2ac1a211986be85198))
+
 ## [0.49.2](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.49.1...v0.49.2) (2026-12-03)
 
 
