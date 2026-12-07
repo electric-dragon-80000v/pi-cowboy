@@ -33,14 +33,22 @@ export interface OverlayMount {
   readonly options: OverlayCallOptions | undefined;
   /** True once the mount's handle hid it. */
   hidden(): boolean;
+  /** True once the mount's own `done` closed it, which is what frees the screen. */
+  closed(): boolean;
 }
 
 /** Records a mount and hands back the handle that would control it. */
 export function recordOverlayMount(
-  factory: (tui: TUI, theme: OverlayStubTheme) => Component,
+  factory: (
+    tui: TUI,
+    theme: OverlayStubTheme,
+    keybindings: unknown,
+    done: () => void,
+  ) => Component,
   options?: OverlayCallOptions,
 ): OverlayMount {
   let hidden = false;
+  let closed = false;
   const handle = {
     hide: () => {
       hidden = true;
@@ -57,9 +65,12 @@ export function recordOverlayMount(
   const mount: OverlayMount = {
     // Nothing recorded here is ever drawn, so the mounted component gets a TUI
     // that swallows every render request.
-    component: factory(silentTui(), PLAIN_THEME),
+    component: factory(silentTui(), PLAIN_THEME, undefined, () => {
+      closed = true;
+    }),
     options,
     hidden: () => hidden,
+    closed: () => closed,
   };
   options?.onHandle?.(handle);
   return mount;

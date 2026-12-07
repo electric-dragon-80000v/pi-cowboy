@@ -141,6 +141,11 @@ vi.mock("../src/templates/orchestrators/orchestrator-types.js", () => ({
   scanAndMergeOrchestrators: scanned.orchestrators,
   registerOrchestrators: vi.fn(),
 }));
+/** The presence marker mounts from a timer, after session_start returns. */
+async function mounted(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 const { setupEventListeners } = await import("../src/events.js");
 const { COWBOY_TOOLS, COWBOY_TOOL_NAMES, REGISTERED_TOOL_NAMES } =
   await import("../src/registration.js");
@@ -272,6 +277,7 @@ describe("session_start while the extension is enabled", () => {
     const ctx = sessionContext(notify);
 
     await sessionHandler("session_start")({}, ctx);
+    await mounted();
 
     expect(shell.registeredTools).toEqual([COWBOY_TOOLS.agent]);
     expect(shell.active).toEqual([...REGISTERED_TOOL_NAMES]);
@@ -335,11 +341,27 @@ describe("session_shutdown", () => {
     installStore({});
     const ctx = sessionContext(vi.fn());
     await sessionHandler("session_start")({}, ctx);
+    await mounted();
     expect(ctx.markers[0]!.hidden()).toBe(false);
 
     await sessionHandler("session_shutdown")({}, ctx);
 
     expect(ctx.markers[0]!.hidden()).toBe(true);
+  });
+
+  it("leaves the overlays to the dying screen on a quit shutdown", async () => {
+    installStore({});
+    const ctx = sessionContext(vi.fn());
+    await sessionHandler("session_start")({}, ctx);
+    await mounted();
+    expect(ctx.markers).toHaveLength(2);
+
+    await sessionHandler("session_shutdown")(
+      { type: "session_shutdown", reason: "quit" },
+      ctx,
+    );
+
+    expect(ctx.markers.every((marker) => !marker.hidden())).toBe(true);
   });
 });
 

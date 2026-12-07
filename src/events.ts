@@ -10,18 +10,13 @@ import * as path from "node:path";
 import type {
   ExtensionAPI,
   ExtensionContext,
+  SessionShutdownEvent,
 } from "@earendil-works/pi-coding-agent";
-import { agentDir } from "./paths.js";
+import { projectDirName } from "./paths.js";
 import {
-  registerAgents,
-  setAgentScanDirs,
-  scanAndMerge,
-} from "./templates/agents/agent-types.js";
-import {
-  registerOrchestrators,
-  setOrchestratorScanDirs,
-  scanAndMergeOrchestrators,
-} from "./templates/orchestrators/orchestrator-types.js";
+  scanAndRegisterAgents,
+  scanAndRegisterOrchestrators,
+} from "./templates/session-scan.js";
 import {
   AgentManager,
   createAgentManagerTransport,
@@ -42,6 +37,7 @@ import { isExtensionEnabled } from "./extension-toggle.js";
 import { hideExtensionIndicator } from "./ui/indicator.js";
 import {
   createSessionTemplates,
+  getIndicatorMount,
   getManagerOrNull,
   getCoordinatorOrNull,
   getRuntime,
@@ -82,70 +78,6 @@ function wireManagerAndCoordinator(runtime: ExecutionRuntime): void {
   }
 }
 
-async function scanAndRegisterAgents(ctx: ExtensionContext): Promise<void> {
-  const agentDirPath = agentDir();
-  const userAgentDir = path.join(agentDirPath, "agents");
-  const projectTrusted = ctx.isProjectTrusted();
-  const sharedAgentDir = projectTrusted
-    ? path.join(ctx.cwd, ".agents", "agents")
-    : "";
-  const projectAgentDir = projectTrusted
-    ? path.join(ctx.cwd, ".pi", "agents")
-    : "";
-
-  // Scan dirs persist for on-demand discovery later in the session.
-  setAgentScanDirs(userAgentDir, projectAgentDir, sharedAgentDir);
-
-  const disableDefaults = getStore().agent.disableDefaultAgents;
-
-  const scanned = await scanAndMerge({
-    disableDefaultAgents: disableDefaults,
-    // The sink makes skipped malformed files visible.
-    notify: (message, kind) => {
-      ctx.ui.notify(message, kind);
-    },
-    // A registered name, or a template file used when that name registers nothing.
-    configured: getStore().agent.defaultAgentType,
-  });
-
-  registerAgents(scanned.merged, {
-    disableDefaultAgents: disableDefaults,
-    fallback: scanned.fallback,
-  });
-}
-
-async function scanAndRegisterOrchestrators(
-  ctx: ExtensionContext,
-): Promise<void> {
-  const agentDirPath = agentDir();
-  const userOrchestratorDir = path.join(agentDirPath, "orchestrators");
-  const projectTrusted = ctx.isProjectTrusted();
-  const sharedOrchestratorDir = projectTrusted
-    ? path.join(ctx.cwd, ".agents", "orchestrators")
-    : "";
-  const projectOrchestratorDir = projectTrusted
-    ? path.join(ctx.cwd, ".pi", "orchestrators")
-    : "";
-
-  // Scan dirs persist for on-demand discovery later in the session.
-  setOrchestratorScanDirs(
-    userOrchestratorDir,
-    projectOrchestratorDir,
-    sharedOrchestratorDir,
-  );
-
-  const scanned = await scanAndMergeOrchestrators({
-    // The sink makes skipped malformed files visible.
-    notify: (message, kind) => {
-      ctx.ui.notify(message, kind);
-    },
-    // A registered name, or a template file used when that name registers nothing.
-    configured: getStore().agent.defaultOrchestrator,
-  });
-
-  registerOrchestrators(scanned.merged, { fallback: scanned.fallback });
-}
-
 /**
  * Config: everything the runtime needs to resolve the session's plugins and its
  * multiplexer. The template scans wait for the host decision (see
@@ -155,9 +87,9 @@ async function scanAndRegisterOrchestrators(
 async function loadSessionConfig(ctx: ExtensionContext): Promise<void> {
   // Fresh registries before the scan: a session never serves the templates registered by the session it replaced.
   setSessionTemplates(createSessionTemplates());
-  // Mirrors the .pi/agents scan-dir trust gate.
+  // Mirrors the agents scan-dir trust gate.
   const projectDir = ctx.isProjectTrusted()
-    ? path.join(ctx.cwd, ".pi")
+    ? path.join(ctx.cwd, projectDirName())
     : undefined;
   // The session's first read of the config files: the project layer is only
   // read once the trust gate above has decided which directory it is.
@@ -230,53 +162,62 @@ export function setupEventListeners(pi: ExtensionAPI): void {
     }
   });
 
-  pi.on("session_shutdown", async (_event: unknown, ctx: ExtensionContext) => {
-    const currentManager = getManagerOrNull();
-    if (currentManager) {
-      // Active phases only: only in-flight work is a pane left running.
-      const active = currentManager.listAgents(ACTIVE_AGENT_PHASES);
-      if (active.length > 0 && ctx.hasUI) {
-        ctx.ui.notify(
-          `${active.length} subagent pane(s) left running in their panes (tracking stopped for the previous session)`,
-          "warning",
-        );
+  pi.on(
+    "session_shutdown",
+    async (event: SessionShutdownEvent, ctx: ExtensionContext) => {
+      const currentManager = getManagerOrNull();
+      if (currentManager) {
+        // Active phases only: only in-flight work is a pane left running.
+        const active = currentManager.listAgents(ACTIVE_AGENT_PHASES);
+        if (active.length > 0 && ctx.hasUI) {
+          ctx.ui.notify(
+            `${active.length} subagent pane(s) left running in their panes (tracking stopped for the previous session)`,
+            "warning",
+          );
+        }
       }
-    }
-    // Everything but the plugins goes down synchronously, before the first
-    // await: a session_start that lands while a plugin disposer runs must find a
-    // clean shell (no manager, no coordinator, no store) to wire its own into.
-    // Panes keep running in herdr — they are independent processes; only
-    // tracking stops.
-    getCoordinatorOrNull()?.dispose();
-    setCoordinator(null);
-    getStore().dispose();
-    currentManager?.dispose();
-    setManager(null);
-    // After the manager, whose disposal is what settles a queued run into the
-    // ended disposition a reload must find; before the first await, so no settle
-    // pass outlives the runtime its journal writes through.
-    const dyingJournal = journal;
-    journal = null;
-    dyingJournal?.dispose();
-    // The marker polls the spawn store on a timer, so it goes with the runtime
-    // that owns that store; a reload mounts a fresh one in its place.
-    hideExtensionIndicator();
-    // Then the plugins, while the session's runtime is still recorded so a
-    // disposer that wants the multiplexer can still reach it. Disposal also drops
-    // this load's registrations, so the next session starts clean. Only a
-    // runtime this shutdown still owns is cleared: one a replacement session has
-    // already set is not ours to take away.
-    // Captured and cleared *before* the await: a replacement session's start can
-    // land while the disposers run, and the handle it sets there must survive
-    // this shutdown finishing.
-    const dying = plugins;
-    plugins = null;
-    const runtime = getRuntime();
-    await dying?.dispose();
-    if (getRuntime() === runtime) setRuntime(null);
-    // The session's registries are not cleared here: disposal already undid this
-    // load's registrations, and the next session_start installs its own.
-  });
+      // Everything but the plugins goes down synchronously, before the first
+      // await: a session_start that lands while a plugin disposer runs must find a
+      // clean shell (no manager, no coordinator, no store) to wire its own into.
+      // Panes keep running in herdr — they are independent processes; only
+      // tracking stops.
+      getCoordinatorOrNull()?.dispose();
+      setCoordinator(null);
+      getStore().dispose();
+      currentManager?.dispose();
+      setManager(null);
+      // After the manager, whose disposal is what settles a queued run into the
+      // ended disposition a reload must find; before the first await, so no settle
+      // pass outlives the runtime its journal writes through.
+      const dyingJournal = journal;
+      journal = null;
+      dyingJournal?.dispose();
+      // The marker polls the spawn store on a timer, so it goes with the runtime
+      // that owns that store; a reload mounts a fresh one in its place. A quit
+      // shutdown runs after the terminal UI has stopped, and PiG answers an
+      // overlay hide only from that UI, so asking there would block forever: the
+      // handles are dropped, and the dying screen takes them with it.
+      // A screen still open at shutdown never closes, so its hold on the ui is
+      // dropped here rather than waited for.
+      getIndicatorMount().clearSuspension();
+      hideExtensionIndicator(event.reason === "quit" ? "discard" : "hide");
+      // Then the plugins, while the session's runtime is still recorded so a
+      // disposer that wants the multiplexer can still reach it. Disposal also drops
+      // this load's registrations, so the next session starts clean. Only a
+      // runtime this shutdown still owns is cleared: one a replacement session has
+      // already set is not ours to take away.
+      // Captured and cleared *before* the await: a replacement session's start can
+      // land while the disposers run, and the handle it sets there must survive
+      // this shutdown finishing.
+      const dying = plugins;
+      plugins = null;
+      const runtime = getRuntime();
+      await dying?.dispose();
+      if (getRuntime() === runtime) setRuntime(null);
+      // The session's registries are not cleared here: disposal already undid this
+      // load's registrations, and the next session_start installs its own.
+    },
+  );
 
   // Ensure the terminal cursor and buffer are ALWAYS restored when exiting
   process.on("exit", () => {

@@ -35,10 +35,11 @@ import {
   type MultiplexerRegistry,
 } from "./agents/multiplexer-registry.js";
 import { unprobed, type Availability } from "./availability.js";
-import type { PresenceMarker } from "./ui/indicator.js";
 import type { MenuSession } from "./ui/menu/menu-session.js";
+import { EventBus } from "./ui/ui-events.js";
 import { AgentSpawnStore } from "./agents/agent-spawn-store.js";
 import { ConfigStore } from "./config/config-store.js";
+import { IndicatorMount } from "./indicator-mount.js";
 import { SUBAGENT_TOKEN_PREFIX } from "./paths.js";
 
 /** Directories a session's template registries scan; "" leaves that layer off. */
@@ -98,7 +99,9 @@ interface Shell {
   agentSpawns: AgentSpawnStore;
   repoLock: RepoLock;
   sessionTemplates: SessionTemplates;
-  indicatorMarker: PresenceMarker | null;
+  indicator: IndicatorMount;
+  /** The extension's own events: the screens that take the ui and give it back. */
+  eventBus: EventBus;
   /** The session's harness vocabulary; replaced by every session start. */
   harnesses: HarnessRegistry;
   /** The session's multiplexers; replaced by every session start. */
@@ -127,7 +130,8 @@ const shell: Shell = {
   agentSpawns: new AgentSpawnStore(),
   repoLock: new RepoLock(),
   sessionTemplates: createSessionTemplates(),
-  indicatorMarker: null,
+  indicator: new IndicatorMount(),
+  eventBus: new EventBus(),
   harnesses: createHarnessRegistry(),
   multiplexers: createMultiplexerRegistry(),
   cowAvailability: unprobed(),
@@ -190,17 +194,13 @@ export function setMenuSession(ctx: object, session: MenuSession | null): void {
   else shell.menus.set(ctx, session);
 }
 
-/**
- * The mounted presence marker. It owns both its overlay handle and the poll
- * keeping it current, so taking it down is its own business — this slot is only
- * who is mounted.
- */
-export function getIndicatorMarker(): PresenceMarker | null {
-  return shell.indicatorMarker;
+export function getIndicatorMount(): IndicatorMount {
+  return shell.indicator;
 }
 
-export function setIndicatorMarker(marker: PresenceMarker | null): void {
-  shell.indicatorMarker = marker;
+/** The extension's event bus: what a screen announces itself on. */
+export function getEventBus(): EventBus {
+  return shell.eventBus;
 }
 
 /**

@@ -10,12 +10,12 @@
 
 import fs from "node:fs";
 import {
+  getAgentDir,
   loadProjectContextFiles,
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { errorMessage, GIT_EXEC_TIMEOUT_MS } from "../utils.js";
-import { agentDir } from "../paths.js";
 import { customPromptPath } from "../config/config-io.js";
 import type { ResolvedAgentConfig } from "../templates/agents/agent-types.js";
 import { DEFAULT_AGENTS } from "../templates/agents/default-agents.js";
@@ -124,7 +124,7 @@ async function resolveSystemPromptSources(
     try {
       extras.contextFiles = loadProjectContextFiles({
         cwd,
-        agentDir: agentDir(),
+        agentDir: getAgentDir(),
       });
     } catch {
       // Context files are supplementary; their absence is not fatal.

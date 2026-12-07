@@ -4,10 +4,10 @@ You can configure `pi-cowboy` through JSON configuration files or interactively 
 
 ## File locations
 
-By default, `<agent dir>` is `~/.pi/agent` (override it with the `PI_CODING_AGENT_DIR` environment variable).
+By default, `<agent dir>` is `~/.pi/agent` under pi and `~/.pig/agent` under PiG. `PI_CODING_AGENT_DIR` moves pi's agent dir, `PIG_CODING_AGENT_DIR` moves PiG's, and `PIG_USE_PI_DIRS=1` puts PiG back on pi's directories.
 
 - Global config: `<agent dir>/pi-cowboy/config.json`
-- Project config: `<project dir>/.pi/pi-cowboy/config.json` (loaded only for trusted projects)
+- Project config: `<project dir>/<project dir name>/pi-cowboy/config.json` — `.pi` under pi, `.pig` under PiG (loaded only for trusted projects)
 - Custom system prompt: `<agent dir>/pi-cowboy/prompt.md`
 
 Settings live under the `agent`, `concurrency`, and `harness` objects, plus the machine-level `multiplexer` key:
@@ -279,13 +279,13 @@ Changes to concurrency limits apply to the running session immediately:
 
 `pi-cowboy` layers settings in this order:
 
-`session` > `project` (`.pi/pi-cowboy/config.json`) > `global` (`~/.pi/agent/pi-cowboy/config.json`) > built-in defaults
+`session` > `project` (`<project dir>/pi-cowboy/config.json`) > `global` (`<agent dir>/pi-cowboy/config.json`) > built-in defaults
 
 Each file stores only the keys set at that layer; `pi-cowboy` never writes the merged result back into a single file. Session overrides live only in memory for the current session. If a config file on disk contains invalid JSON, `pi-cowboy` warns and refuses to overwrite it so you can fix or delete the file manually.
 
 ### Project config restrictions
 
-To keep project configs safe to share in version control, `.pi/pi-cowboy/config.json` is only loaded for trusted projects and may only configure:
+To keep project configs safe to share in version control, the project config (`.pi/pi-cowboy/config.json` under pi, `.pig/pi-cowboy/config.json` under PiG) is only loaded for trusted projects and may only configure:
 
 - Model keys (`agent.default`, `agent.defaultModelByHarness`, and per-type overrides `agent.<agent-type>`)
 - Thinking keys (`agent.defaultThinking`, `agent.defaultThinkingByHarness`, and per-type overrides `agent.thinking.<agent-type>`)

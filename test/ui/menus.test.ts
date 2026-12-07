@@ -533,6 +533,7 @@ describe("Agents menu — the Enabled switch", () => {
   it("turns the extension off, unloading the Cowboy tools, taking the marker down, and collapsing the menu", async () => {
     const session = await openMain();
     showExtensionIndicator(session.context.ui);
+    await session.settle();
     const marker = session.overlays.at(-1)!;
     expect(marker.hidden()).toBe(false);
 
@@ -651,6 +652,7 @@ describe("Settings menu — the active indicator switch", () => {
   it("takes the marker down, persists globally, and holds the cursor on the row", async () => {
     const session = await openSettings();
     showExtensionIndicator(session.context.ui);
+    await session.settle();
     const marker = session.overlays.at(-1)!;
     expect(marker.hidden()).toBe(false);
 
@@ -713,6 +715,7 @@ describe("Settings menu — the grazing switch", () => {
   it("persists globally, leaves the marker up, and holds the cursor on the row", async () => {
     const session = await openSettings();
     showExtensionIndicator(session.context.ui);
+    await session.settle();
     const marker = session.overlays.at(-1)!;
 
     session.focus("Grazing 🐄");

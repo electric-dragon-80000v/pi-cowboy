@@ -10,13 +10,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  getAgentDir,
   SettingsManager,
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { errorMessage, modelChoiceKey } from "../utils.js";
 import {
-  agentDir,
   subagentEnvFileFor,
   subagentResultDirFor,
   subagentResultFileFor,
@@ -453,7 +453,7 @@ export async function buildLaunchPlan(
       try {
         const settingsManager = SettingsManager.create(
           effectiveCwd,
-          agentDir(),
+          getAgentDir(),
           { projectTrusted: options.projectTrusted !== false },
         );
         extMode = {

@@ -169,6 +169,11 @@ function fakeUi(notify?: ReturnType<typeof vi.fn>): {
   return { ui, markers };
 }
 
+/** The marker mounts from a timer, after the call that asked for it returns. */
+async function mounted(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 /** A command context over a recording ui, for the /cowboy dispatch tests. */
 function commandContext(notify: ReturnType<typeof vi.fn>) {
   const { ui, markers } = fakeUi(notify);
@@ -220,21 +225,23 @@ describe("isExtensionEnabled", () => {
 });
 
 describe("syncExtensionIndicator", () => {
-  it("mounts the marker overlay while the switch is on", () => {
+  it("mounts the marker overlay while the switch is on", async () => {
     install({});
     const { ui, markers } = fakeUi();
 
     syncExtensionIndicator(ui);
+    await mounted();
 
     expect(markers).toHaveLength(2);
     expect(markers[0]!.options?.overlay).toBe(true);
     expect(markers[0]!.hidden()).toBe(false);
   });
 
-  it("takes the marker down while the switch is off", () => {
+  it("takes the marker down while the switch is off", async () => {
     install({});
     const { ui, markers } = fakeUi();
     syncExtensionIndicator(ui);
+    await mounted();
     install({ agent: { extensionEnabled: false } });
 
     syncExtensionIndicator(ui);
@@ -243,10 +250,11 @@ describe("syncExtensionIndicator", () => {
     expect(markers[0]!.hidden()).toBe(true);
   });
 
-  it("takes the marker down while the indicator setting is off", () => {
+  it("takes the marker down while the indicator setting is off", async () => {
     install({});
     const { ui, markers } = fakeUi();
     syncExtensionIndicator(ui);
+    await mounted();
     install({ agent: { showActiveIndicator: false } });
 
     syncExtensionIndicator(ui);
@@ -257,10 +265,11 @@ describe("syncExtensionIndicator", () => {
 });
 
 describe("setShowActiveIndicator", () => {
-  it("persists the choice globally and takes the marker down", () => {
+  it("persists the choice globally and takes the marker down", async () => {
     const savedGlobal = install({});
     const { ui, markers } = fakeUi();
     syncExtensionIndicator(ui);
+    await mounted();
 
     setShowActiveIndicator(ui, false);
 
@@ -270,11 +279,12 @@ describe("setShowActiveIndicator", () => {
     expect(markers[0]!.hidden()).toBe(true);
   });
 
-  it("mounts the marker again when turned back on", () => {
+  it("mounts the marker again when turned back on", async () => {
     const savedGlobal = install({ agent: { showActiveIndicator: false } });
     const { ui, markers } = fakeUi();
 
     setShowActiveIndicator(ui, true);
+    await mounted();
 
     expect(savedGlobal.at(-1)?.agent?.showActiveIndicator).toBe(true);
     expect(markers.at(-1)?.options?.overlay).toBe(true);
@@ -292,12 +302,13 @@ describe("setShowActiveIndicator", () => {
 });
 
 describe("activateExtension", () => {
-  it("re-registers the agent tool, adds each name to the active set once, and mounts the marker", () => {
+  it("re-registers the agent tool, adds each name to the active set once, and mounts the marker", async () => {
     install({});
     shell.active = ["read", "cowboy_agent", "bash"];
     const { ui, markers } = fakeUi();
 
     activateExtension(ui);
+    await mounted();
 
     expect(shell.registeredTools).toEqual([COWBOY_TOOLS.agent]);
     expect(shell.active).toEqual([
@@ -337,10 +348,11 @@ describe("deactivateExtension", () => {
     expect(shell.active).toEqual(["read", "bash"]);
   });
 
-  it("takes the marker down when the switch is off", () => {
+  it("takes the marker down when the switch is off", async () => {
     install({});
     const { ui, markers } = fakeUi();
     syncExtensionIndicator(ui);
+    await mounted();
     install({ agent: { extensionEnabled: false } });
 
     deactivateExtension(ui);
@@ -360,11 +372,12 @@ describe("deactivateExtension", () => {
 });
 
 describe("setExtensionEnabled", () => {
-  it("persists the choice globally, unloads the tools, and takes the marker down when disabled", () => {
+  it("persists the choice globally, unloads the tools, and takes the marker down when disabled", async () => {
     const savedGlobal = install({});
     shell.active = ["read", "bash", ...COWBOY_TOOL_NAMES];
     const { ui, markers } = fakeUi();
     syncExtensionIndicator(ui);
+    await mounted();
 
     setExtensionEnabled(ui, false);
 
@@ -375,12 +388,13 @@ describe("setExtensionEnabled", () => {
     expect(markers[0]!.hidden()).toBe(true);
   });
 
-  it("persists the choice globally, loads the tools, and mounts the marker when enabled", () => {
+  it("persists the choice globally, loads the tools, and mounts the marker when enabled", async () => {
     const savedGlobal = install({ agent: { extensionEnabled: false } });
     shell.active = ["read", "bash"];
     const { ui, markers } = fakeUi();
 
     setExtensionEnabled(ui, true);
+    await mounted();
 
     expect(savedGlobal.at(-1)?.agent?.extensionEnabled).toBe(true);
     expect(isExtensionEnabled()).toBe(true);
@@ -430,6 +444,7 @@ describe("/cowboy dispatch", () => {
     const notify = vi.fn();
     const ctx = commandContext(notify);
     syncExtensionIndicator(ctx.ui);
+    await mounted();
 
     await captureCommand().handler("disable", ctx);
 
@@ -448,6 +463,7 @@ describe("/cowboy dispatch", () => {
     const ctx = commandContext(notify);
 
     await captureCommand().handler("enable", ctx);
+    await mounted();
 
     expect(isExtensionEnabled()).toBe(true);
     expect(shell.active).toEqual(["read", "bash", ...REGISTERED_TOOL_NAMES]);

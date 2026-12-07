@@ -30,10 +30,11 @@ import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { TERMINAL_AGENT_PHASES } from "../types.js";
 import {
   getAgentSpawns,
-  getIndicatorMarker,
+  getEventBus,
+  getIndicatorMount,
   getStore,
-  setIndicatorMarker,
 } from "../shell.js";
+import { UI_EVENTS } from "./ui-events.js";
 
 /** December and January as `Date#getMonth` counts them, from zero. */
 const DECEMBER = 11;
@@ -75,6 +76,13 @@ export const MIN_PASTURE_EDGE = 2;
 
 /** How often the marker re-counts the fleet, and the herd rolls for a step while grazing. */
 const POLL_INTERVAL_MS = 1_000;
+
+/**
+ * How long a screen waits for the host to close the marker's overlays before it
+ * mounts anyway. A host that never answers a close must not keep the ui from
+ * the screen that asked for it.
+ */
+const HOST_CLOSE_WAIT_MS = 250;
 
 /** One pasture cell's width in columns: the same for a cow and for a dropping. */
 const CELL_WIDTH = visibleWidth(AGENT_MARKER);
@@ -320,7 +328,7 @@ const COWBOY_OVERLAY: OverlayOptions = {
     return visibleWidth(indicatorMarker());
   },
   get offsetX(): number {
-    return getIndicatorMarker()?.cowboyOffsetX ?? 0;
+    return getIndicatorMount().marker?.cowboyOffsetX ?? 0;
   },
   nonCapturing: true,
 };
@@ -335,7 +343,7 @@ const PASTURE_OVERLAY: OverlayOptions = {
   anchor: "top-right",
   offsetY: 1,
   get width(): number {
-    return getIndicatorMarker()?.pastureWidth ?? 0;
+    return getIndicatorMount().marker?.pastureWidth ?? 0;
   },
   nonCapturing: true,
 };
@@ -400,6 +408,15 @@ interface Herd {
 }
 
 /**
+ * How the marker comes down. `hide` takes both overlays off through their
+ * handles, for a screen that outlives the marker. `discard` drops the handles
+ * without a host call, for a shutdown after the terminal UI has already
+ * stopped: PiG's `OverlayHandle.hide()` is a synchronous host call there, and
+ * the host never answers it, so asking would wedge the process.
+ */
+export type MarkerTeardown = "hide" | "discard";
+
+/**
  * The marker. It counts the fleet on a timer of its own rather than being told:
  * the spawn store publishes no changes, and a run settles wherever it ends, so
  * there is nothing here to react to. It is drawn by two overlays — the cowboy's
@@ -417,6 +434,12 @@ export class PresenceMarker implements Component {
   private cowboyHandle: OverlayHandle | null = null;
 
   private pastureHandle: OverlayHandle | null = null;
+
+  /** The host's own close for each mounted overlay: what takes an overlay down for good. */
+  private closes: Array<() => void> = [];
+
+  /** The request each overlay's mount answers, so a close can be waited on. */
+  private requests: Array<Promise<unknown>> = [];
 
   private poll: ReturnType<typeof setInterval> | null = null;
 
@@ -493,8 +516,40 @@ export class PresenceMarker implements Component {
     this.pastureHandle = handle;
   }
 
+  /** The host's own close for one mounted overlay. */
+  attachClose(close: () => void): void {
+    this.closes.push(close);
+  }
+
+  /** The request one mounted overlay answers, for `unmount` to wait on. */
+  attachRequest(request: Promise<unknown>): void {
+    this.requests.push(request);
+  }
+
+  /**
+   * Take both overlays off the ui through the host's own close, and resolve
+   * once the host has closed them. A handle's `hide` only asks for the overlay
+   * to go away: a host that keeps an overlay's screen until its request settles
+   * (pig) then has no room for the screen that comes next, which is exactly
+   * what a screen opening asks this marker to make room for.
+   */
+  async unmount(): Promise<void> {
+    const closes = this.closes;
+    const requests = this.requests;
+    this.closes = [];
+    this.requests = [];
+    // The handles are dropped without a host call: the close below is the one
+    // that takes the overlays down.
+    this.dispose("discard");
+    for (const close of closes) close();
+    await Promise.race([
+      Promise.allSettled(requests),
+      new Promise<void>((resolve) => setTimeout(resolve, HOST_CLOSE_WAIT_MS)),
+    ]);
+  }
+
   /** Take both overlays down, and the poll with them. */
-  dispose(): void {
+  dispose(teardown: MarkerTeardown = "hide"): void {
     const hadPasture =
       this.drawnPasture().length > 0 &&
       (this.cowboyHandle !== null || this.pastureHandle !== null);
@@ -503,14 +558,16 @@ export class PresenceMarker implements Component {
       clearInterval(this.poll);
       this.poll = null;
     }
-    this.cowboyHandle?.hide();
+    if (teardown === "hide") {
+      this.cowboyHandle?.hide();
+      this.pastureHandle?.hide();
+      // A hide only asks for a differential render, and the renderer leaves
+      // emptied rows in place, so a taken-down pasture would linger on screen
+      // as stale cells. Its removal forces the full re-render that clears them.
+      if (hadPasture) this.tui.requestRender(true);
+    }
     this.cowboyHandle = null;
-    this.pastureHandle?.hide();
     this.pastureHandle = null;
-    // A hide only asks for a differential render, and the renderer leaves
-    // emptied rows in place, so a taken-down pasture would linger on screen
-    // as stale cells. Its removal forces the full re-render that clears them.
-    if (hadPasture) this.tui.requestRender(true);
   }
 
   /**
@@ -620,7 +677,7 @@ export class PresenceMarker implements Component {
  */
 class PastureView implements Component {
   render(): string[] {
-    return getIndicatorMarker()?.pastureRows() ?? [];
+    return getIndicatorMount().marker?.pastureRows() ?? [];
   }
 
   invalidate(): void {}
@@ -631,37 +688,155 @@ class PastureView implements Component {
  * 🐄 per live agent and one dropping per ended one, while grazing is on.
  */
 export function showExtensionIndicator(ui: ExtensionUIContext): void {
-  hideExtensionIndicator();
-  void ui.custom<PresenceMarker>(
-    (tui) => {
-      const marker = new PresenceMarker(
-        tui,
-        agentCounts,
-        grazingEnabled,
-        greenBackground,
-        Math.random,
-      );
-      setIndicatorMarker(marker);
-      return marker;
-    },
-    {
-      overlay: true,
-      overlayOptions: COWBOY_OVERLAY,
-      // The factory ran first, so the marker in the shell is the one this handle controls.
-      onHandle: (handle) => getIndicatorMarker()?.attachCowboy(handle),
-    },
-  );
-  void ui.custom(() => new PastureView(), {
-    overlay: true,
-    overlayOptions: PASTURE_OVERLAY,
-    // The cowboy's factory ran first, so the shell already holds the marker this view draws.
-    onHandle: (handle) => getIndicatorMarker()?.attachPasture(handle),
+  const indicator = getIndicatorMount();
+  // Remembered so the screen that closes can put the marker back on the ui it
+  // was taken from; a hide forgets it.
+  indicator.ui = ui;
+  bindIndicatorEvents();
+  // A screen holds the ui: the marker mounts when the last one closes.
+  if (indicator.suspended) return;
+  mountMarker(ui);
+}
+
+/**
+ * Take the marker down: both its overlays, and the poll behind them. `discard`
+ * leaves the overlays to a screen that is already gone (see `MarkerTeardown`).
+ * The ui is forgotten with the handles, so a screen closing afterwards does
+ * not bring back a marker that is no longer wanted.
+ */
+export function hideExtensionIndicator(
+  teardown: MarkerTeardown = "hide",
+): void {
+  getIndicatorMount().ui = null;
+  takeMarkerDown(teardown);
+}
+
+/**
+ * Bind the marker to the screens that take the ui, once per shell. A screen
+ * announces itself before the host is asked for it, so the marker is down
+ * before the screen mounts, and it comes back only once the screen has closed.
+ */
+function bindIndicatorEvents(): void {
+  const indicator = getIndicatorMount();
+  if (!indicator.claimEventsBinding()) return;
+  const bus = getEventBus();
+  bus.on(UI_EVENTS.SCREEN_OPEN, async () => {
+    // The hold is taken even with no marker up, so a show that lands under the
+    // screen waits for it instead of mounting over it. Every screen waits for
+    // the host close, not only the first: a second one that mounted while the
+    // first close was still pending would find the overlay slot still taken.
+    indicator.suspend();
+    await unmountMarker();
+  });
+  bus.on(UI_EVENTS.SCREEN_CLOSE, () => {
+    // A close with no hold of its own is a screen another flow opened, and a
+    // marker still held by a second screen waits for that one.
+    if (!indicator.release() || indicator.suspended) return;
+    const ui = indicator.ui;
+    if (ui !== null) mountMarker(ui);
   });
 }
 
-/** Take the marker down: both its overlays, and the poll behind them. */
-export function hideExtensionIndicator(): void {
-  const marker = getIndicatorMarker();
-  setIndicatorMarker(null);
-  marker?.dispose();
+/** Mount the marker's two overlays on `ui`, from a timer of the extension's own. */
+function mountMarker(ui: ExtensionUIContext): void {
+  // Mounted from a timer rather than from the handler that asked for it: a host
+  // call made inside an event handler belongs to that request, and a host that
+  // cancels a request's outstanding calls when it returns (pig's packed
+  // runtime) takes a persistent overlay down with it. A timer's call is the
+  // extension's own, so the overlays outlive the session_start that mounted them.
+  const indicator = getIndicatorMount();
+  const claim = indicator.claimMount();
+  setTimeout(() => {
+    if (!indicator.holdsMount(claim)) return;
+    // A marker a previous show left up comes down here, not when this one was
+    // asked for: until the timer runs, that marker may still be the live one.
+    // Only the marker goes; the ui is the one this mount is for.
+    takeMarkerDown("hide");
+    // The marker both factories write into: the cowboy's factory runs first and
+    // is the one the shell holds, and the pasture hands its close to the same
+    // marker so one unmount takes both overlays down.
+    const mounted: { marker: PresenceMarker | null } = { marker: null };
+    // A host that takes an overlay's promise back with an error leaves the
+    // marker with nothing to do about it, and an unhandled rejection would take
+    // the whole extension process down.
+    const cowboyRequest = ui
+      .custom<PresenceMarker>(
+        (tui, _theme, _keybindings, done) => {
+          const marker = new PresenceMarker(
+            tui,
+            agentCounts,
+            grazingEnabled,
+            greenBackground,
+            Math.random,
+          );
+          marker.attachClose(() => done(marker));
+          mounted.marker = marker;
+          indicator.marker = marker;
+          return marker;
+        },
+        {
+          overlay: true,
+          overlayOptions: COWBOY_OVERLAY,
+          // The factory ran first, so the marker in the shell is the one this handle controls.
+          onHandle: (handle) => indicator.marker?.attachCowboy(handle),
+        },
+      )
+      .catch(() => {});
+    const pastureRequest = ui
+      .custom(
+        (_tui, _theme, _keybindings, done) => {
+          mounted.marker?.attachClose(() => done(undefined));
+          return new PastureView();
+        },
+        {
+          overlay: true,
+          overlayOptions: PASTURE_OVERLAY,
+          // The cowboy's factory ran first, so the shell already holds the marker this view draws.
+          onHandle: (handle) => indicator.marker?.attachPasture(handle),
+        },
+      )
+      .catch(() => {});
+    mounted.marker?.attachRequest(cowboyRequest);
+    mounted.marker?.attachRequest(pastureRequest);
+  }, 0);
+}
+
+/**
+ * Take the marker off the ui for a screen that must be the only thing on it:
+ * through the host's own close, and only once the host has taken it down.
+ */
+async function unmountMarker(): Promise<void> {
+  const indicator = getIndicatorMount();
+  // A close already in flight is the one this screen has to wait for; asking
+  // again would find no marker and return before the host had finished.
+  const pending = indicator.pendingUnmount;
+  if (pending !== null) {
+    await pending;
+    return;
+  }
+  // A mount still queued belongs to the screen this call is making room for.
+  indicator.claimMount();
+  const marker = indicator.marker;
+  indicator.marker = null;
+  if (marker === null) return;
+  const close = marker.unmount();
+  indicator.pendingUnmount = close;
+  try {
+    await close;
+  } finally {
+    if (indicator.pendingUnmount === close) indicator.pendingUnmount = null;
+  }
+}
+
+/**
+ * Take the mounted marker down and forget it. Claiming the mount first
+ * invalidates a mount still queued under a timer, so a show that has not run
+ * yet cannot mount after this.
+ */
+function takeMarkerDown(teardown: MarkerTeardown): void {
+  const indicator = getIndicatorMount();
+  indicator.claimMount();
+  const marker = indicator.marker;
+  indicator.marker = null;
+  marker?.dispose(teardown);
 }

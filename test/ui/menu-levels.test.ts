@@ -7,13 +7,16 @@
  * builder mounts only while it is still the top entry, and the steps a level
  * was handed stop acting once it is not.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import type {
   Component,
   KeybindingsManager,
   TUI,
 } from "@earendil-works/pi-tui";
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionCommandContext,
+  Theme,
+} from "@earendil-works/pi-coding-agent";
 import {
   LevelStack,
   NO_LEVEL,
@@ -22,6 +25,9 @@ import {
   type MenuLevel,
   type MenuNavigation,
 } from "../../src/ui/menu/menu-levels.js";
+import { MenuSession } from "../../src/ui/menu/menu-session.js";
+import { beginUiFlow, getEventBus } from "../../src/shell.js";
+import { UI_EVENTS } from "../../src/ui/ui-events.js";
 
 /** A body recording that it rendered, so a test can tell instances apart. */
 function body(name: string): Component & { name: string } {
@@ -69,6 +75,96 @@ function deferred(): { promise: Promise<void>; release: () => void } {
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i += 1) await Promise.resolve();
 };
+
+describe("MenuSession", () => {
+  it("resolves a run whose screen the host takes back with an error", async () => {
+    const ctx = {
+      ui: { custom: () => Promise.reject(new Error("host call cancelled")) },
+    } as unknown as ExtensionCommandContext;
+
+    await expect(
+      new MenuSession(ctx).run(() => body("root")),
+    ).resolves.toBeUndefined();
+  });
+
+  it("does not mount for a flow that lost the ui while the open was awaited", async () => {
+    const bus = getEventBus();
+    const holdOpen = deferred();
+    onTestFinished(
+      bus.on(UI_EVENTS.SCREEN_OPEN, async () => {
+        await holdOpen.promise;
+      }),
+    );
+    const mounted: string[] = [];
+    const ctx = {
+      ui: {
+        custom: () => {
+          mounted.push("screen");
+          return Promise.resolve(undefined);
+        },
+      },
+    } as unknown as ExtensionCommandContext;
+
+    beginUiFlow(ctx);
+    const run = new MenuSession(ctx).run(() => body("root"));
+    await settle();
+    // A newer command claims the ui while this one waits for its open.
+    beginUiFlow({});
+    holdOpen.release();
+    await settle();
+    await run;
+
+    expect(mounted).toEqual([]);
+  });
+
+  it("takes the ui alone: the screen opens after its listeners and closes after it", async () => {
+    const order: string[] = [];
+    const bus = getEventBus();
+    // A listener that only finishes a turn later: the screen must wait for it,
+    // which is what gets a marker off the ui before the host is asked for one.
+    onTestFinished(
+      bus.on(UI_EVENTS.SCREEN_OPEN, async () => {
+        await Promise.resolve();
+        order.push("open");
+      }),
+    );
+    onTestFinished(
+      bus.on(UI_EVENTS.SCREEN_CLOSE, () => {
+        order.push("close");
+      }),
+    );
+    let closeHost: () => void = () => {};
+    const hostClosed = new Promise<void>((resolve) => {
+      closeHost = resolve;
+    });
+    const ctx = {
+      ui: {
+        custom: (
+          factory: (
+            tui: TUI,
+            theme: Theme,
+            keybindings: KeybindingsManager,
+            done: () => void,
+          ) => Component,
+        ) => {
+          order.push("mount");
+          factory(screen.tui, screen.theme, screen.keybindings, () => {});
+          return hostClosed;
+        },
+      },
+    } as unknown as ExtensionCommandContext;
+
+    const running = new MenuSession(ctx).run(() => body("root"));
+    await settle();
+
+    expect(order).toEqual(["open", "mount"]);
+
+    closeHost();
+    await running;
+
+    expect(order).toEqual(["open", "mount", "close"]);
+  });
+});
 
 describe("level stack — the stack's own operations", () => {
   it("is born holding its root level and shows it", async () => {

@@ -1,29 +1,22 @@
 /**
  * paths.ts — extension-level directory and staging resolution.
  * A directory resolves per call rather than into a module-scope constant: the
- * agent dir can be redirected per process, so a snapshot would freeze the
- * wrong one. Resolving a directory must not pull pi's library barrel into the
- * boot-time import graph.
+ * host may move its agent dir after startup, so a snapshot would freeze the
+ * wrong one. The host owns the answer — pi and PiG each resolve their own
+ * configuration root — so nothing here re-derives it from the environment.
  */
 import * as fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CONFIG_DIR_NAME, getAgentDir } from "@earendil-works/pi-coding-agent";
 import pkg from "../package.json" with { type: "json" };
 
 export const EXTENSION_NAME = pkg.name;
 
-const AGENT_DIR_ENV_VAR = "PI_CODING_AGENT_DIR";
-
-/**
- * pi's agent dir, resolved locally so boot never imports pi's barrel.
- * Semantics match pi's own `getAgentDir`: the env override wins (with tilde
- * expansion), otherwise `~/.pi/agent`.
- */
-export function agentDir(): string {
-  const override = process.env[AGENT_DIR_ENV_VAR];
-  if (override) return expandTilde(override);
-  return path.join(homedir(), ".pi", "agent");
+/** The project resource directory the host reads: `.pi` under pi, `.pig` under PiG. */
+export function projectDirName(): string {
+  return CONFIG_DIR_NAME;
 }
 
 export function expandTilde(value: string): string {
@@ -51,7 +44,7 @@ export function canonicalPath(value: string): string | undefined {
 }
 
 export function defaultExtensionDir(): string {
-  return path.join(agentDir(), EXTENSION_NAME);
+  return path.join(getAgentDir(), EXTENSION_NAME);
 }
 
 export function defaultWorktreeRoot(): string {
