@@ -1,3 +1,10 @@
+## [0.50.1](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.50.0...v0.50.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **multiplexer:** reconcile only the agents owned by the hosting multiplexer ([75952dd](https://github.com/electric-dragon-80000v/pi-cowboy/commit/75952dd15418cf11dbe1591a235cc32c196b1e57))
+
 # [0.50.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.49.2...v0.50.0) (2026-12-07)
 
 
