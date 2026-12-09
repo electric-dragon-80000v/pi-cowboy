@@ -10,8 +10,13 @@
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { COWBOY_TOOLS, CONSTRAINED_SAMPLING } from "../cowboy-tools.js";
-import { getManager } from "../shell.js";
-import { lifecycleStatus } from "../types.js";
+import { getManager, getRuntime } from "../shell.js";
+import {
+  isListedOwnership,
+  lifecycleStatus,
+  ownerLabel,
+  ownershipOf,
+} from "../types.js";
 import { errorMessage } from "../utils.js";
 import { formatActiveAgents } from "./protocol.js";
 import type { SteerOutcome } from "./subagent-session.js";
@@ -91,6 +96,16 @@ export async function executeSteerAgentTool(
         return {
           outcome: { kind: "refused", agentId, reason },
           text: `Agent ${agentId} was not steered: ${reason}`,
+        };
+      }
+
+      // Another plane minted this record: the pane its id names is not one this
+      // session can deliver to.
+      if (!isListedOwnership(ownershipOf(spawn))) {
+        const reason = `it belongs to ${ownerLabel(spawn, getRuntime()?.multiplexer) ?? "another multiplexer"}, so this session cannot reach its pane`;
+        return {
+          outcome: { kind: "refused", agentId, reason },
+          text: `Agent ${agentId} was not steered: ${reason}.`,
         };
       }
 

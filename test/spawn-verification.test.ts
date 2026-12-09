@@ -55,11 +55,12 @@ const LOCATED = {
   kind: "located",
   source: "tracked",
   id: "aaaaaaaa",
+  multiplexer: "herdr",
   branch: "cow-task-aaaaaaaa",
   worktreeManaged: true,
   paneCreated: true,
   worktree: null,
-  pane: { paneId: "w1:p1" },
+  pane: { multiplexer: "herdr", paneId: "w1:p1" },
 } as const satisfies LocateResult;
 
 const NOT_FOUND = {

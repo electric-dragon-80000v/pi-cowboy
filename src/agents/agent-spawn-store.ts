@@ -8,12 +8,21 @@
  * store publishes every registration, save and drop to a bound observer
  * (`AgentSpawnObserver`, implemented by the session journal) and why the shell
  * seeds it from that observer's replay at session start. No I/O or lifecycle
- * logic here; the observer owns the I/O and the store stays shell-free. The
- * only scoping is the lifecycle phase, on request.
+ * logic here; the observer owns the I/O and the store stays shell-free.
+ *
+ * Scoping is on request: the lifecycle phases, and the ownership kinds. A
+ * spawn another multiplexer minted is held — so a later start on that plane
+ * finds its record — but it is never listed by default, published, or forgotten
+ * through this session's observer.
  */
 
-import { ALL_AGENT_PHASES } from "../types.js";
-import type { AgentPhase, AgentSpawn } from "../types.js";
+import {
+  ALL_AGENT_PHASES,
+  isListedOwnership,
+  LISTED_OWNERSHIP_KINDS,
+  ownershipOf,
+} from "../types.js";
+import type { AgentPhase, AgentSpawn, OwnershipKind } from "../types.js";
 import { generateSpawnId, generateUniqueSpawnId } from "../spawn/spawn-id.js";
 import type { AgentSpawnObserver } from "./spawn-journal.js";
 
@@ -75,7 +84,16 @@ export class AgentSpawnStore {
       throw new SpawnIdCollisionError(spawn.id);
     }
     this.spawns.set(spawn.id, spawn);
-    this.observer?.record(spawn);
+    this.publish(spawn);
+  }
+
+  /**
+   * Mirror the spawn to the observer, but only when it is this session's own:
+   * another plane's record is not this branch's to restate, and a record it
+   * wrote is already there.
+   */
+  private publish(spawn: AgentSpawn): void {
+    if (isListedOwnership(ownershipOf(spawn))) this.observer?.record(spawn);
   }
 
   /**
@@ -86,7 +104,7 @@ export class AgentSpawnStore {
    */
   save(spawn: AgentSpawn): void {
     if (this.spawns.get(spawn.id) !== spawn) return;
-    this.observer?.record(spawn);
+    this.publish(spawn);
   }
 
   /**
@@ -102,15 +120,30 @@ export class AgentSpawnStore {
     return this.spawns.get(id);
   }
 
-  /** Drop a spawn once its resources are gone (cleanup success, Clear). */
+  /**
+   * Drop a spawn once its resources are gone (cleanup success, Clear). A
+   * not-owned spawn leaves memory without a tombstone: the record stays in the
+   * branch for the plane that minted it.
+   */
   drop(id: string): void {
-    if (this.spawns.delete(id)) this.observer?.forget(id);
+    const spawn = this.spawns.get(id);
+    if (spawn === undefined) return;
+    this.spawns.delete(id);
+    if (isListedOwnership(ownershipOf(spawn))) this.observer?.forget(id);
   }
 
-  /** Spawns in the given phases (default: all), in insertion order. */
-  list(phases: readonly AgentPhase[] = ALL_AGENT_PHASES): AgentSpawn[] {
-    return [...this.spawns.values()].filter((spawn) =>
-      phases.includes(spawn.lifecycle.phase),
+  /**
+   * Spawns in the given phases and ownership kinds (defaults: every phase, and
+   * only what this session can act on), in insertion order.
+   */
+  list(
+    phases: readonly AgentPhase[] = ALL_AGENT_PHASES,
+    ownership: readonly OwnershipKind[] = LISTED_OWNERSHIP_KINDS,
+  ): AgentSpawn[] {
+    return [...this.spawns.values()].filter(
+      (spawn) =>
+        phases.includes(spawn.lifecycle.phase) &&
+        ownership.includes(ownershipOf(spawn)),
     );
   }
 }

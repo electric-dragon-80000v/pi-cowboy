@@ -109,6 +109,12 @@ export interface RunTunables {
 
 export interface AgentSpawn {
   id: string;
+  /**
+   * Which plane the spawn belongs to. Absent means this session created it; a
+   * record another multiplexer minted is restored as `not-owned` (see
+   * `OwnershipKind`).
+   */
+  ownership?: OwnershipKind;
   lifecycle: AgentLifecycleState;
   display: AgentDisplayInfo;
   execution: AgentExecutionState;
@@ -260,6 +266,112 @@ export function isEndedPhase(phase: AgentPhase): phase is EndedPhase {
 /** Whether the run is still in flight. */
 export function isActivePhase(phase: AgentPhase): phase is ActivePhase {
   return !PHASE_IS_OVER[phase];
+}
+
+/**
+ * Which plane a recorded spawn belongs to. Pane ids are per-multiplexer names,
+ * so a record says which multiplexer minted its addresses: `owned` is the one
+ * this session runs, `not-owned` is another's. The kind is read off the record
+ * when a session meets it and is never persisted — the same record is `owned`
+ * in the session that mints it and `not-owned` anywhere else.
+ */
+export type OwnershipKind = "owned" | "not-owned";
+
+/**
+ * Whether a spawn of each ownership kind belongs in the lists a session acts
+ * on. A not-owned spawn is kept in memory — it is the record of another
+ * plane's run — but it is never listed, published, or torn down from here: its
+ * addresses are not names this session can read. The table is exhaustive, so an
+ * ownership kind added to the union fails to compile until its listing is
+ * decided.
+ */
+const OWNERSHIP_IS_LISTED = {
+  owned: true,
+  "not-owned": false,
+} as const satisfies Record<OwnershipKind, boolean>;
+
+function ownershipWhere(listed: boolean): readonly OwnershipKind[] {
+  return (Object.keys(OWNERSHIP_IS_LISTED) as OwnershipKind[]).filter(
+    (kind) => OWNERSHIP_IS_LISTED[kind] === listed,
+  );
+}
+
+/** The ownership kinds a listing reader sees by default: what this session can act on. */
+export const LISTED_OWNERSHIP_KINDS = ownershipWhere(true);
+
+/** Every ownership kind, including the records held for another plane. */
+export const ALL_OWNERSHIP_KINDS = [
+  ...LISTED_OWNERSHIP_KINDS,
+  ...ownershipWhere(false),
+];
+
+/** An ownership kind this session lists and acts on. */
+export type ListedOwnershipKind = {
+  [K in OwnershipKind]: (typeof OWNERSHIP_IS_LISTED)[K] extends true
+    ? K
+    : never;
+}[OwnershipKind];
+
+/** Whether the kind is one this session lists and acts on. */
+export function isListedOwnership(
+  kind: OwnershipKind,
+): kind is ListedOwnershipKind {
+  return OWNERSHIP_IS_LISTED[kind];
+}
+
+/** A spawn's ownership; a spawn this session created carries none because it is its own. */
+export function ownershipOf(spawn: {
+  readonly ownership?: OwnershipKind;
+}): OwnershipKind {
+  return spawn.ownership ?? "owned";
+}
+
+/** A run's addresses: the live host first, then each ended run's. */
+export interface AddressedRun {
+  readonly execution: {
+    readonly host?: { readonly multiplexer: string };
+    readonly history: readonly {
+      readonly host: { readonly multiplexer: string };
+    }[];
+  };
+}
+
+/**
+ * The planes, other than `here`, that minted one of this run's addresses, in
+ * the order the addresses carry them. Empty exactly when every address is
+ * spelled in `here`. `here` undefined means this session runs no multiplexer,
+ * so no address is readable and every recorded plane is foreign.
+ */
+export function foreignAddressPlanes(
+  run: AddressedRun,
+  here: string | undefined,
+): readonly string[] {
+  const hosts = [
+    ...(run.execution.host === undefined ? [] : [run.execution.host]),
+    ...run.execution.history.map((ended) => ended.host),
+  ];
+  const planes = new Set<string>();
+  for (const host of hosts) {
+    if (host.multiplexer !== here) planes.add(host.multiplexer);
+  }
+  return [...planes];
+}
+
+/**
+ * The planes a run belongs to when this session cannot act on it, phrased for a
+ * refusal (`multiplexer "herdr-app"`), or undefined when every address is
+ * spelled in `here`. Read off the addresses themselves, so a record with one
+ * address here and one elsewhere names the elsewhere rather than the active
+ * host's plane.
+ */
+export function ownerLabel(
+  run: AddressedRun,
+  here: string | undefined,
+): string | undefined {
+  const planes = foreignAddressPlanes(run, here);
+  if (planes.length === 0) return undefined;
+  const named = planes.map((plane) => `"${plane}"`).join(" and ");
+  return planes.length === 1 ? `multiplexer ${named}` : `multiplexers ${named}`;
 }
 
 /**

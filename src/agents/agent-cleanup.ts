@@ -13,15 +13,16 @@
  */
 
 import type { AgentSpawn, WorktreeRetentionReason } from "../types.js";
-import { hasOutcome } from "../types.js";
+import {
+  hasOutcome,
+  isListedOwnership,
+  ownerLabel,
+  ownershipOf,
+} from "../types.js";
 import type { BranchCleanupResult } from "../infrastructure/git-client.js";
 import { createLogger } from "../logger.js";
 import { errorMessage } from "../utils.js";
-import type {
-  AgentMultiplexer,
-  AgentHostRef,
-  HostObservation,
-} from "./agent-host.js";
+import type { AgentHostRef, HostObservation } from "./agent-host.js";
 import type {
   AgentAssets,
   CleanupDeps,
@@ -71,16 +72,13 @@ export interface AgentCleanupRegistry {
 
 /* ── Addresses ─────────────────────────────────────────────────────────── */
 
-/** Actuator address: memory's ref refreshed from the multiplexer's live report; recovered runs rebuild it with `paneCreated` false; no pane address means no ref (git plane removes the checkout). `multiplexer` is the session's multiplexer, so the address a persisted spawn carries names the multiplexer that minted it. */
-function hostRefFor(
-  located: Located,
-  multiplexer: AgentMultiplexer,
-): AgentHostRef | undefined {
+/** Actuator address: memory's ref refreshed from the multiplexer's live report; recovered runs rebuild it with `paneCreated` false; no pane address means no ref (git plane removes the checkout). `multiplexer` is the plane the pane was read in, so a tracked run's persisted address keeps the plane that minted it and is never re-stamped with this session's. */
+function hostRefFor(located: Located): AgentHostRef | undefined {
   const pane = located.pane;
   const workspaceId = pane?.workspaceId ?? located.worktree?.workspaceId;
   if (pane === null || workspaceId === undefined) return undefined;
   return {
-    multiplexer,
+    multiplexer: pane.multiplexer,
     name: located.branch,
     paneId: pane.paneId,
     tabId: pane.tabId,
@@ -222,11 +220,14 @@ async function releaseSpace(
   if (outcome.kind === "removed") {
     return {
       worktree: outcome,
-      branch: await deps.deleteBranch({
-        branch: worktree.branchName,
-        worktreePath: worktree.worktreePath,
-        repoCwd: worktree.repoCwd,
-      }),
+      branch: await deps.deleteBranch(
+        {
+          branch: worktree.branchName,
+          worktreePath: worktree.worktreePath,
+          repoCwd: worktree.repoCwd,
+        },
+        worktree.multiplexer,
+      ),
       retainedForOthers: false,
     };
   }
@@ -368,11 +369,14 @@ export function createWorktreeTeardown(deps: CleanupDeps): WorktreeTeardown {
           mechanism,
           workspaceId: worktree.workspaceId,
         });
-        const branch = await deps.deleteBranch({
-          branch: worktree.branchName,
-          worktreePath: worktree.worktreePath,
-          repoCwd: worktree.repoCwd,
-        });
+        const branch = await deps.deleteBranch(
+          {
+            branch: worktree.branchName,
+            worktreePath: worktree.worktreePath,
+            repoCwd: worktree.repoCwd,
+          },
+          worktree.multiplexer,
+        );
         return {
           kind: "removed",
           path: worktree.worktreePath,
@@ -596,7 +600,27 @@ export function createCleanup(assets: AgentAssets): Cleanup {
       );
     }
 
-    const current = hostRefFor(located, assets.multiplexer);
+    // Another plane minted this record: its pane id is a name only in that
+    // multiplexer, and the checkout it names may be in use there right now.
+    // Nothing of it is this session's to probe, stop, or remove.
+    if (hint !== undefined && !isListedOwnership(ownershipOf(hint))) {
+      const current = hostRefFor(located);
+      return keptReport(
+        agentId,
+        located.source,
+        planRecovered(located, environmentPanes(current, hint)),
+        recordedSettlement(hint),
+        {
+          reason: {
+            kind: "unverifiable",
+            detail: `it belongs to ${ownerLabel(hint, assets.multiplexer) ?? "another multiplexer"}, so this session cannot observe its pane or remove its checkout`,
+          },
+          forceable: false,
+        },
+      );
+    }
+
+    const current = hostRefFor(located);
     const plan = planRecovered(located, environmentPanes(current, hint));
     const verdict = await verdictFor(agentId, located, hint, opts);
     if (verdict.kind === "refused") {

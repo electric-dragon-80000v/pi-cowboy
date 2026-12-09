@@ -16,7 +16,11 @@ import type {
 } from "../types.js";
 import type { BranchCleanupResult } from "../infrastructure/git-client.js";
 import { assertNever } from "../utils.js";
-import type { AgentHostRef, HostObservation } from "./agent-host.js";
+import type {
+  AgentHostRef,
+  AgentMultiplexer,
+  HostObservation,
+} from "./agent-host.js";
 /** Refusal for a live run: cleanup never stops an agent (a stale registry entry is not evidence work is over; see stop_cowboy_agent). */
 type AgentActiveReason = {
   kind: "agent-active";
@@ -166,6 +170,8 @@ interface LocatedWorktree {
 
 /** Pane addressing a run: a live placement record or memory's address. */
 export interface LocatedPane {
+  /** The plane this pane id is spelled in; no other multiplexer can resolve it. */
+  multiplexer: AgentMultiplexer;
   paneId: string;
   tabId?: string;
   workspaceId?: string;
@@ -174,6 +180,8 @@ export interface LocatedPane {
 /** Locator answer for one agent id. Provenance is memory-only; addresses are live probes, which may correct a stale record. */
 export interface LocatedArtifacts {
   id: string;
+  /** The multiplexer whose registry and reads produced these artifacts: the plane every address here is read in. */
+  multiplexer: AgentMultiplexer;
   /** The run's branch (`<prefix><slug>-<id>`), from memory or the discovered checkout. */
   branch: string;
   /** Provenance: the extension created this tree (memory, or the extension-worktree rule). */
@@ -191,6 +199,11 @@ export interface LocatedArtifacts {
 export interface WorktreeTarget {
   /** Absent for a git-only checkout or a reconstructed spawn without a placement identity. */
   workspaceId?: string;
+  /**
+   * The multiplexer this checkout's address belongs to: the only registry that can
+   * answer whether a live placement still holds it.
+   */
+  multiplexer: AgentMultiplexer;
   worktreePath: string;
   repoCwd: string;
   branchName: string;
@@ -228,6 +241,7 @@ export function planRecovered(
       kind: "worktree",
       worktree: {
         workspaceId: worktree.workspaceId,
+        multiplexer: artifacts.multiplexer,
         worktreePath: worktree.path,
         repoCwd: worktree.repoCwd,
         branchName: artifacts.branch,

@@ -5,7 +5,11 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import type { AgentSpawn } from "../src/types.js";
+import {
+  ALL_AGENT_PHASES,
+  ALL_OWNERSHIP_KINDS,
+  type AgentSpawn,
+} from "../src/types.js";
 import { AgentSpawnStore } from "../src/agents/agent-spawn-store.js";
 import {
   adoptSpawnRecords,
@@ -107,6 +111,7 @@ describe("a reload: an empty store over a remembered branch", () => {
     const store = new AgentSpawnStore();
 
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -154,6 +159,7 @@ describe("a reload: an empty store over a remembered branch", () => {
     const store = new AgentSpawnStore();
 
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal: harness([entryFor(settled)]).journal,
       store,
@@ -179,6 +185,7 @@ describe("a reload: an empty store over a remembered branch", () => {
     const store = new AgentSpawnStore();
 
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -216,6 +223,7 @@ describe("a reload: an empty store over a remembered branch", () => {
     const store = new AgentSpawnStore();
 
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -234,6 +242,7 @@ describe("a replacement session: a populated store over a fresh branch", () => {
     store.add(spawn("bbbbbbbb"));
 
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -252,6 +261,7 @@ describe("a replacement session: a populated store over a fresh branch", () => {
     store.add(spawn("bbbbbbbb"));
 
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -269,6 +279,7 @@ describe("a replacement session: a populated store over a fresh branch", () => {
     store.add(live);
 
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -307,6 +318,7 @@ describe("hostile input", () => {
 
     await expect(
       adoptSpawnRecords({
+        multiplexer: "herdr",
         owedReport: NOTHING_OWED,
         journal,
         store,
@@ -332,6 +344,7 @@ describe("hostile input", () => {
 
     await expect(
       adoptSpawnRecords({
+        multiplexer: "herdr",
         owedReport: NOTHING_OWED,
         journal: broken,
         store: new AgentSpawnStore(),
@@ -373,6 +386,7 @@ describe("verified adoption", () => {
     const { journal, appended } = harness([entryFor(liveSpawn("aaaaaaaa"))]);
     const store = new AgentSpawnStore();
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -391,6 +405,7 @@ describe("verified adoption", () => {
     const { journal, appended } = harness([entryFor(liveSpawn("aaaaaaaa"))]);
     const store = new AgentSpawnStore();
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -421,6 +436,7 @@ describe("verified adoption", () => {
     const store = new AgentSpawnStore();
     const owed: ReconciledDelivery[] = [];
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: reconciling({
         content: "the report",
         mtime: 1_700_000_000_500,
@@ -451,6 +467,7 @@ describe("verified adoption", () => {
     const store = new AgentSpawnStore();
     const owed: ReconciledDelivery[] = [];
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: reconciling({ content: "the report", mtime: 42 }),
       onReportOwed: (delivery) => owed.push(delivery),
       journal,
@@ -471,6 +488,7 @@ describe("verified adoption", () => {
     const { journal } = harness([entryFor(liveSpawn("aaaaaaaa"))]);
     const store = new AgentSpawnStore();
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport,
       journal,
       store,
@@ -503,6 +521,7 @@ describe("verified adoption", () => {
     const store = new AgentSpawnStore();
     const owed: ReconciledDelivery[] = [];
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: reconciling({
         content: "more work",
         mtime: 1_700_000_001_000,
@@ -546,6 +565,7 @@ describe("verified adoption", () => {
     const store = new AgentSpawnStore();
     const owed: ReconciledDelivery[] = [];
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: reconciling({ content: "done", mtime: 9 }),
       onReportOwed: (delivery) => owed.push(delivery),
       journal,
@@ -561,6 +581,7 @@ describe("verified adoption", () => {
     const { journal, appended } = harness([entryFor(liveSpawn("aaaaaaaa"))]);
     const store = new AgentSpawnStore();
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -581,6 +602,7 @@ describe("verified adoption", () => {
     const store = new AgentSpawnStore();
 
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -610,6 +632,7 @@ describe("verified adoption", () => {
     const store = new AgentSpawnStore();
 
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -641,6 +664,7 @@ describe("a restored run whose task slug another tracked run holds", () => {
     store.add(onSlug("aaaaaaaa", "shared-task"));
     const { journal } = harness([entryFor(onSlug("bbbbbbbb", "shared-task"))]);
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -670,6 +694,7 @@ describe("a restored run whose task slug another tracked run holds", () => {
     const { journal } = harness([entryFor(onSlug("bbbbbbbb", "other-task"))]);
 
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -697,6 +722,7 @@ describe("a restored run whose task slug another tracked run holds", () => {
     const { journal } = harness([entryFor(onSlug("bbbbbbbb", "shared-task"))]);
 
     await adoptSpawnRecords({
+      multiplexer: "herdr",
       owedReport: NOTHING_OWED,
       journal,
       store,
@@ -705,5 +731,130 @@ describe("a restored run whose task slug another tracked run holds", () => {
     });
 
     expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("a record is scoped to the multiplexer that minted it", () => {
+  /** A record whose active run sits in the given plane's pane. */
+  function placed(id: string, multiplexer: string): AgentSpawn {
+    const base = spawn(id);
+    return {
+      ...base,
+      display: {
+        ...base.display,
+        worktree: { kind: "owned", path: `/repo/${id}`, branch: `cow-${id}` },
+      },
+      execution: {
+        ...base.execution,
+        host: {
+          multiplexer,
+          name: `cow-${id}`,
+          paneId: "t7",
+          workspaceId: "w1",
+          paneCreated: true,
+        },
+      },
+    };
+  }
+
+  /** Adopt one branch entry for a record, with every probe watched. */
+  async function adopt(record: AgentSpawn) {
+    const { journal, appended } = harness([entryFor(record)]);
+    const store = new AgentSpawnStore();
+    const verdictOf = vi.fn(async () => ({ kind: "adopt-live" }) as const);
+    const owedReport = vi.fn(async () => null);
+    const notify = vi.fn();
+
+    await adoptSpawnRecords({
+      multiplexer: "herdr",
+      journal,
+      store,
+      verdictOf,
+      owedReport,
+      notify,
+    });
+
+    return { store, appended, verdictOf, owedReport, notify };
+  }
+
+  it("restores a record this multiplexer minted, and says nothing", async () => {
+    const { store, appended, verdictOf, notify } = await adopt(
+      placed("aaaaaaaa", "herdr"),
+    );
+
+    expect(store.list().map((s) => s.id)).toEqual(["aaaaaaaa"]);
+    expect(verdictOf).toHaveBeenCalledTimes(1);
+    expect(appended).toEqual([]);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("leaves a record another multiplexer minted, naming the agent it left", async () => {
+    // The pane id is only a name inside its own registry: asking this session's
+    // multiplexer about it answers "gone" for a run that may be alive.
+    const { store, appended, verdictOf, owedReport, notify } = await adopt(
+      placed("aaaaaaaa", "herdr-core"),
+    );
+
+    // Held, so the plane that minted it finds the record again, but never listed here.
+    expect(store.list()).toEqual([]);
+    const held = store.list(ALL_AGENT_PHASES, ALL_OWNERSHIP_KINDS);
+    expect(held.map((s) => s.id)).toEqual(["aaaaaaaa"]);
+    expect(held[0]!.ownership).toBe("not-owned");
+    expect(verdictOf).not.toHaveBeenCalled();
+    expect(owedReport).not.toHaveBeenCalled();
+    // No tombstone either: the plane that can read this address still owns the run.
+    expect(appended).toEqual([]);
+    // Dropped for a reason the user can act on: the agent, its worktree, its plane.
+    expect(notify).toHaveBeenCalledTimes(1);
+    const [message, kind] = notify.mock.calls[0]!;
+    expect(kind).toBe("warning");
+    expect(message).toContain("agent aaaaaaaa");
+    expect(message).toContain('worktree "cow-aaaaaaaa"');
+    expect(message).toContain('belongs to multiplexer "herdr-core"');
+    expect(message).toContain('this session runs "herdr"');
+  });
+
+  it("leaves a record when an earlier run's address names another plane", async () => {
+    const base = placed("aaaaaaaa", "herdr");
+    const record: AgentSpawn = {
+      ...base,
+      execution: {
+        ...base.execution,
+        history: [
+          {
+            harness: "pi",
+            host: {
+              multiplexer: "herdr-core",
+              name: "cow-aaaaaaaa",
+              paneId: "t7",
+              workspaceId: "w1",
+              paneCreated: true,
+            },
+            cwd: null,
+            sessionId: "earlier",
+            startedAt: 1,
+            endedAt: 2,
+          },
+        ],
+      },
+    };
+
+    const { store, appended, verdictOf, notify } = await adopt(record);
+
+    expect(store.list()).toEqual([]);
+    expect(store.list(ALL_AGENT_PHASES, ALL_OWNERSHIP_KINDS)).toHaveLength(1);
+    expect(verdictOf).not.toHaveBeenCalled();
+    expect(appended).toEqual([]);
+    // The run's own plane is this session's; only the archived address is foreign.
+    expect(notify.mock.calls[0]![0]).toContain('multiplexer "herdr-core"');
+  });
+
+  it("restores a record that names no address, unchanged", async () => {
+    // Nothing to misread: the run may exist in a pane no plane recorded.
+    const { store, appended, verdictOf } = await adopt(spawn("aaaaaaaa"));
+
+    expect(store.list().map((s) => s.id)).toEqual(["aaaaaaaa"]);
+    expect(verdictOf).toHaveBeenCalledTimes(1);
+    expect(appended).toEqual([]);
   });
 });

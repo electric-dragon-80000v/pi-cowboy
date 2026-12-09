@@ -13,6 +13,7 @@ import {
 import {
   ACTIVE_AGENT_PHASES,
   ALL_AGENT_PHASES,
+  ALL_OWNERSHIP_KINDS,
   TERMINAL_AGENT_PHASES,
 } from "../src/types.js";
 import { AgentManager } from "../src/agents/agent-manager.js";
@@ -441,6 +442,27 @@ describe("AgentSpawnStore", () => {
       ...TERMINAL_AGENT_PHASES,
     ]);
   });
+
+  it("holds another plane's spawn without listing it by default", () => {
+    const store = new AgentSpawnStore();
+    const mine = storeSpawn("agent-1", SPAWNED);
+    const theirs = {
+      ...storeSpawn("agent-2", SPAWNED),
+      ownership: "not-owned" as const,
+    };
+    store.add(mine);
+    store.add(theirs);
+
+    expect(store.list()).toEqual([mine]);
+    expect(store.get("agent-2")).toBe(theirs);
+    expect(store.list(ALL_AGENT_PHASES, ALL_OWNERSHIP_KINDS)).toEqual([
+      mine,
+      theirs,
+    ]);
+    // Its id is still taken: a mint never hands out one the store already holds.
+    const candidates = ["agent-2", "agent-3"];
+    expect(store.mint(() => candidates.shift()!)).toBe("agent-3");
+  });
 });
 
 /* ── The observer seam ────────────────────────────────────────────────── */
@@ -478,6 +500,23 @@ describe("AgentSpawnStore observer", () => {
     store.save(storeSpawn("agent-2", SPAWNED));
 
     expect(recorded).toEqual(["agent-1"]);
+  });
+
+  it("never publishes or forgets another plane's record", () => {
+    const { store, recorded, forgotten } = observed();
+    const theirs = {
+      ...storeSpawn("agent-1", SPAWNED),
+      ownership: "not-owned" as const,
+    };
+
+    store.add(theirs);
+    store.save(theirs);
+    // Dropped from memory, but the branch keeps the record for its own plane.
+    store.drop("agent-1");
+
+    expect(recorded).toEqual([]);
+    expect(forgotten).toEqual([]);
+    expect(store.get("agent-1")).toBeUndefined();
   });
 
   it("publishes exactly one tombstone per drop", () => {

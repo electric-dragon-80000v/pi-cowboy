@@ -117,8 +117,10 @@ export async function startSessionRuntime(
   setRuntime(runtime);
   // The spawn store's session-backed mirror. Bound here, once the host decision is
   // made, so a session that can launch no agent reads nothing for one. Awaited:
-  // every restored record is verified against this session's multiplexer, and a
-  // caller that saw the boot finish must not find the store still filling.
+  // restored records are read against this session's multiplexer — one minted by
+  // another multiplexer is left for that plane, with a warning, and the rest
+  // verified against this one — and a caller that saw the boot finish must not
+  // find the store still filling.
   const journal = await bindSessionSpawnJournal(pi, ctx, runtime);
   // Which harnesses this machine can launch — plugin harnesses included, now
   // that they have registered — decides which stay on offer.

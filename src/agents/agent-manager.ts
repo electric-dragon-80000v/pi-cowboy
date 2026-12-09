@@ -156,11 +156,13 @@ export class AgentManager {
   }
 
   /**
-   * Give every recorded spawn a session, whatever phase its run reached. A live
-   * run gets its process supervised; an ended one gets the state a handover, an
-   * export or a steer needs to answer by the same id. The spawn holds all the
-   * facts — the session's attach seam reads its lifecycle to decide what, if
-   * anything, there is to watch.
+   * Give every spawn this session owns a session, whatever phase its run
+   * reached. A live run gets its process supervised; an ended one gets the state
+   * a handover, an export or a steer needs to answer by the same id. The spawn
+   * holds all the facts — the session's attach seam reads its lifecycle to decide
+   * what, if anything, there is to watch. A record another multiplexer minted has
+   * no session here: its pane is not an address this multiplexer can read, which
+   * is why `list` leaves it out.
    *
    * A spawn with no harness has no address a tool could use, so it stays in the
    * store for status and cleanup alone. Runs already tracked are skipped, which
@@ -416,8 +418,10 @@ export class AgentManager {
   }
 
   /**
-   * Retained spawns in the given phases (default: all), newest start first.
-   * Pass ACTIVE_AGENT_PHASES for in-flight work, ALL_AGENT_PHASES for status.
+   * Retained spawns this session owns, in the given phases (default: all),
+   * newest start first. Pass ACTIVE_AGENT_PHASES for in-flight work,
+   * ALL_AGENT_PHASES for status. Another plane's records are held but never
+   * listed here — nothing this session runs acts on them.
    */
   listAgents(phases: readonly AgentPhase[] = ALL_AGENT_PHASES): AgentSpawn[] {
     return getAgentSpawns()

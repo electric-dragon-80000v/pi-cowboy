@@ -17,13 +17,16 @@
 import * as path from "node:path";
 import { z } from "zod";
 import type { OrchestratorConfig } from "../templates/orchestrators/types.js";
+import { foreignAddressPlanes } from "../types.js";
 import type {
   AgentLifecycleState,
   AgentSpawn,
   AgentWorktree,
   OrchestrateMode,
+  OwnershipKind,
 } from "../types.js";
 import { SPAWN_ID_ALPHABET, SPAWN_ID_LENGTH } from "../spawn/spawn-id.js";
+import type { AgentMultiplexer } from "./agent-host.js";
 import type { AgentInvocation } from "./types.js";
 
 /** One spawn as the session last saw it. Pure agent state: the clock is on the entry. */
@@ -86,6 +89,21 @@ export interface SpawnRecordExecution {
    */
   readonly modelKey?: string;
   readonly history: readonly SpawnRecordEndedRun[];
+}
+
+/**
+ * Whether every address this record carries was minted by `multiplexer`.
+ *
+ * A pane id is only a name inside the multiplexer that made it: `w1:p1` and `t7`
+ * are addresses only in their own registry, and asking another one about them
+ * answers "gone" for a run that may be alive. A record with no address at all is
+ * scoped to every plane, because it names nothing that could be misread.
+ */
+export function recordScopedTo(
+  record: SpawnRecord,
+  multiplexer: AgentMultiplexer,
+): boolean {
+  return foreignAddressPlanes(record, multiplexer).length === 0;
 }
 
 /**
@@ -194,12 +212,18 @@ export function encodeForget(spawnId: string, at: number): SpawnJournalEntry {
  * Rebuild a live spawn from its record. The three fields that cannot travel
  * are minted here: the promise is already settled (a restored run has no
  * waiter), the controller is fresh and un-aborted, and the spawning context is
- * absent so a nudge falls back to its primary delivery.
+ * absent so a nudge falls back to its primary delivery. `ownership` is the
+ * reader's answer about the record rather than part of it, so the same record
+ * restores as `owned` where it was minted and `not-owned` anywhere else.
  */
-export function spawnFromRecord(record: SpawnRecord): AgentSpawn {
+export function spawnFromRecord(
+  record: SpawnRecord,
+  ownership: OwnershipKind,
+): AgentSpawn {
   const host = record.execution.host;
   return {
     id: record.id,
+    ownership,
     lifecycle: record.lifecycle,
     display: {
       type: record.display.type,

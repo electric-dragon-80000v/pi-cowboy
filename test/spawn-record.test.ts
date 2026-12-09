@@ -6,11 +6,12 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { AgentSpawn } from "../src/types.js";
+import { ownerLabel, type AgentSpawn } from "../src/types.js";
 import {
   decodeJournalEntry,
   encodeForget,
   encodeSpawnRecord,
+  recordScopedTo,
   spawnFromRecord,
 } from "../src/agents/spawn-record.js";
 import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
@@ -126,12 +127,91 @@ describe("encodeSpawnRecord", () => {
   });
 });
 
+describe("recordScopedTo", () => {
+  it("is true when every address names the plane asked about", () => {
+    expect(recordScopedTo(encodeSpawnRecord(fullSpawn()), "herdr")).toBe(true);
+  });
+
+  it("is false when the active run's address names another plane", () => {
+    const spawn = fullSpawn();
+    spawn.execution.host = { ...HOST, multiplexer: "herdr-core" };
+
+    expect(recordScopedTo(encodeSpawnRecord(spawn), "herdr")).toBe(false);
+  });
+
+  it("is false when an earlier run's address names another plane", () => {
+    const original = fullSpawn();
+    const spawn: AgentSpawn = {
+      ...original,
+      execution: {
+        ...original.execution,
+        history: original.execution.history.map((run) => ({
+          ...run,
+          host: { ...run.host, multiplexer: "herdr-core" },
+        })),
+      },
+    };
+
+    expect(recordScopedTo(encodeSpawnRecord(spawn), "herdr")).toBe(false);
+  });
+
+  it("is true for a record with no address at all", () => {
+    const record = encodeSpawnRecord({
+      id: "abcdefgh",
+      lifecycle: { phase: "queued", queuedAt: 1 },
+      display: {
+        type: "general-purpose",
+        description: "d",
+        orchestration: TEST_ORCHESTRATION,
+      },
+      execution: {
+        promise: Promise.resolve(""),
+        abortController: new AbortController(),
+        history: [],
+      },
+    });
+
+    expect(recordScopedTo(record, "herdr-core")).toBe(true);
+  });
+});
+
+describe("ownerLabel", () => {
+  it("names the plane an archived address belongs to, not the active host's", () => {
+    const original = fullSpawn();
+    const spawn: AgentSpawn = {
+      ...original,
+      execution: {
+        ...original.execution,
+        history: original.execution.history.map((run) => ({
+          ...run,
+          host: { ...run.host, multiplexer: "herdr-core" },
+        })),
+      },
+    };
+
+    expect(ownerLabel(encodeSpawnRecord(spawn), "herdr")).toBe(
+      'multiplexer "herdr-core"',
+    );
+  });
+
+  it("is undefined when every address is spelled here", () => {
+    expect(ownerLabel(encodeSpawnRecord(fullSpawn()), "herdr")).toBeUndefined();
+  });
+
+  it("names every recorded plane when the session runs none", () => {
+    expect(ownerLabel(encodeSpawnRecord(fullSpawn()), undefined)).toBe(
+      'multiplexer "herdr"',
+    );
+  });
+});
+
 describe("spawnFromRecord", () => {
   it("round-trips every persisted field", () => {
     const original = fullSpawn();
-    const restored = spawnFromRecord(encodeSpawnRecord(original));
+    const restored = spawnFromRecord(encodeSpawnRecord(original), "owned");
 
     expect(restored.id).toBe(original.id);
+    expect(restored.ownership).toBe("owned");
     expect(restored.lifecycle).toEqual(original.lifecycle);
     expect(restored.display).toEqual({
       type: original.display.type,
@@ -148,7 +228,7 @@ describe("spawnFromRecord", () => {
   });
 
   it("mints the three fields that cannot travel", () => {
-    const restored = spawnFromRecord(encodeSpawnRecord(fullSpawn()));
+    const restored = spawnFromRecord(encodeSpawnRecord(fullSpawn()), "owned");
 
     // Fresh and un-aborted: a restored spawn stops nothing until it is told to.
     expect(restored.execution.abortController).toBeInstanceOf(AbortController);
@@ -161,7 +241,7 @@ describe("spawnFromRecord", () => {
 
   it("does not share mutable structure with the record", () => {
     const record = encodeSpawnRecord(fullSpawn());
-    const restored = spawnFromRecord(record);
+    const restored = spawnFromRecord(record, "owned");
 
     restored.execution.history.push({
       harness: "pi",

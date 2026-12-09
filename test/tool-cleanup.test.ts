@@ -165,6 +165,7 @@ describe("executeCleanupAgentTool — an id the store does not track", () => {
         kind: "located",
         source: "recovered",
         id: ID,
+        multiplexer: "herdr",
         branch: BRANCH,
         worktreeManaged: true,
         paneCreated: false,

@@ -71,8 +71,15 @@ export interface CleanupDeps {
     worktreePath: string,
     repoCwd: string,
   ) => Promise<boolean>;
-  /** Delete the branch a removed worktree carried once it is merged and unattached. */
-  deleteBranch: (options: DeleteBranchOptions) => Promise<BranchCleanupResult>;
+  /**
+   * Delete the branch a removed worktree carried once it is merged and unattached.
+   * `owner` is the multiplexer the checkout's address belongs to: only that plane's
+   * registry can say whether a live placement still holds it.
+   */
+  deleteBranch: (
+    options: DeleteBranchOptions,
+    owner: AgentMultiplexer,
+  ) => Promise<BranchCleanupResult>;
   /** Close a run's own placement; the host decides whether the address is safe to close. */
   closeRunPlacement: (ref: AgentHostRef) => Promise<void>;
   /**
@@ -104,6 +111,8 @@ export interface EnvironmentTeardown {
 /* ── The locator half ──────────────────────────────────────────────────── */
 
 export interface PaneRef {
+  /** The plane this pane id is spelled in; another multiplexer cannot resolve it. */
+  readonly multiplexer: AgentMultiplexer;
   readonly paneId: string;
 }
 
@@ -151,9 +160,9 @@ export interface SpaceKey {
 /** The seam: locate an agent's artifacts, then act on them. Injected probes are function-typed properties (see CleanupDeps). */
 export interface AgentAssets extends CleanupDeps {
   /**
-   * The multiplexer every address this seam builds belongs to (see hostRefFor in
-   * agent-cleanup.ts). It rides here rather than on `CleanupDeps` because only
-   * the locator produces addresses; the allocation-failure path consumes them.
+   * The multiplexer this seam's reads are bound to. Every located address carries
+   * the plane it was minted in, which a tracked record keeps (see hostRefFor in
+   * agent-cleanup.ts); reading any other plane's pane is refused as unreadable.
    */
   multiplexer: AgentMultiplexer;
   /** Run's deliverable, derived from the id alone without probing the run; reported, never deleted. */
@@ -173,7 +182,11 @@ export interface AgentAssets extends CleanupDeps {
 
 /** Raw single-plane probes; matching/authority/ambiguity stay in this module so tests fake the planes. Injected probes are function-typed properties (see CleanupDeps). */
 export interface AgentAssetsDeps extends CleanupDeps {
-  /** The multiplexer every address this seam builds belongs to. */
+  /**
+   * The multiplexer this session's own registry reads belong to. A tracked
+   * record from another plane keeps its recorded address (see `locateTracked`),
+   * so an address built here is this plane's while a located one need not be.
+   */
   multiplexer: AgentMultiplexer;
   /** Canonicalize a path the way the multiplexer spells its placements (see PlacementCatalog). */
   canonicalizePath: (value: string) => string;
@@ -224,8 +237,12 @@ function matchWorktree(
   return entries?.find((entry) => canonicalize(entry.path) === wanted);
 }
 
-function paneOf(record: PlacementRecord): LocatedPane {
+function paneOf(
+  record: PlacementRecord,
+  multiplexer: AgentMultiplexer,
+): LocatedPane {
   return {
+    multiplexer,
     paneId: record.paneId,
     tabId: record.tabId,
     workspaceId: record.workspaceId,
@@ -244,6 +261,7 @@ function livePaneFor(
   recorded: LocatedPane | null,
   worktreePath: string | undefined,
   canonicalize: (value: string) => string,
+  multiplexer: AgentMultiplexer,
 ): LocatedPane | undefined {
   if (worktreePath === undefined) return recorded ?? undefined;
   const inCheckout = (records ?? []).filter(
@@ -252,7 +270,7 @@ function livePaneFor(
       canonicalize(entry.cwd) === canonicalize(worktreePath),
   );
   return inCheckout.length === 1
-    ? paneOf(inCheckout[0]!)
+    ? paneOf(inCheckout[0]!, multiplexer)
     : (recorded ?? undefined);
 }
 
@@ -265,9 +283,10 @@ function livePaneFor(
 function solePaneAmong(
   records: readonly PlacementRecord[] | undefined,
   matches: (entry: PlacementRecord) => boolean,
+  multiplexer: AgentMultiplexer,
 ): LocatedPane | undefined {
   const found = records?.filter(matches) ?? [];
-  return found.length === 1 ? paneOf(found[0]!) : undefined;
+  return found.length === 1 ? paneOf(found[0]!, multiplexer) : undefined;
 }
 
 /** Bind the seam over injected probes. */
@@ -349,18 +368,25 @@ export function createAgentAssets(deps: AgentAssetsDeps): AgentAssets {
     const managed = worktreeCoords?.kind === "owned";
     const recordedPane: LocatedPane | null = recorded
       ? {
+          multiplexer: recorded.multiplexer,
           paneId: recorded.paneId,
           tabId: recorded.tabId,
           workspaceId: recorded.workspaceId,
         }
       : null;
+    // The plane the recorded address is spelled in: a record carries the plane that
+    // minted it, and only discovery through this session's catalog stamps this one.
+    const multiplexer = recorded?.multiplexer ?? deps.multiplexer;
     const source: CleanupSource = "tracked";
     let worktreePath =
       worktreeCoords?.kind === "owned" ? worktreeCoords.path : undefined;
     let workspaceId = recorded?.workspaceId;
 
-    if (worktreePath !== undefined) {
-      // Prefer herdr's live workspace (restarts/re-adopts mint new ids; a dead recorded one fails removal); no open workspace means the git plane removes it.
+    if (worktreePath !== undefined && multiplexer === deps.multiplexer) {
+      // Prefer the live workspace (restarts/re-adopts mint new ids; a dead recorded
+      // one fails removal); no open workspace means the git plane removes it. The
+      // registry answers for this plane only, so it refreshes an address spelled
+      // here and never re-labels another plane's workspace with one of its ids.
       const entry = matchWorktree(entries, worktreePath, deps.canonicalizePath);
       if (entry !== undefined) workspaceId = entry.workspaceId;
     }
@@ -368,15 +394,19 @@ export function createAgentAssets(deps: AgentAssetsDeps): AgentAssets {
     // The run's own pane, never merely a pane in its checkout: a checkout can
     // host several agents, and closing a sibling's pane is not this run's
     // cleanup. With no recorded address there is no identity to match on, so a
-    // checkout's pane is used only when exactly one exists.
+    // checkout's pane is used only when exactly one exists. The registry refreshes
+    // a recorded address only when that address is spelled in this plane.
     const pane =
       recordedPane !== null
-        ? (livePaneFor(
-            records,
-            recordedPane,
-            worktreePath,
-            deps.canonicalizePath,
-          ) ?? recordedPane)
+        ? recordedPane.multiplexer === deps.multiplexer
+          ? (livePaneFor(
+              records,
+              recordedPane,
+              worktreePath,
+              deps.canonicalizePath,
+              deps.multiplexer,
+            ) ?? recordedPane)
+          : recordedPane
         : worktreePath === undefined
           ? null
           : (solePaneAmong(
@@ -385,6 +415,7 @@ export function createAgentAssets(deps: AgentAssetsDeps): AgentAssets {
                 entry.cwd !== undefined &&
                 deps.canonicalizePath(entry.cwd) ===
                   deps.canonicalizePath(worktreePath),
+              deps.multiplexer,
             ) ?? null);
     const worktree =
       worktreePath === undefined
@@ -398,6 +429,7 @@ export function createAgentAssets(deps: AgentAssetsDeps): AgentAssets {
       kind: "located",
       source,
       id,
+      multiplexer,
       // The run's branch: its worktree's when it has one, else the generated
       // `<prefix><task>-<id>` name parent-cwd runs launch under.
       branch:
@@ -441,16 +473,19 @@ export function createAgentAssets(deps: AgentAssetsDeps): AgentAssets {
           entry.cwd !== undefined &&
           deps.canonicalizePath(entry.cwd) ===
             deps.canonicalizePath(found.path),
+        deps.multiplexer,
       ) ??
       solePaneAmong(
         records,
         (entry) => entry.workspaceId === found.workspaceId,
+        deps.multiplexer,
       ) ??
       null;
     return {
       kind: "located",
       source: "recovered",
       id,
+      multiplexer: deps.multiplexer,
       branch: found.branch,
       // Discovery yields only extension-owned checkouts, but nobody survived to claim the pane: adopted, never closed.
       worktreeManaged: true,
@@ -509,7 +544,17 @@ export function createAgentAssets(deps: AgentAssetsDeps): AgentAssets {
     multiplexer: deps.multiplexer,
     locate,
     otherTenants,
-    observe: (pane) => deps.readPane(pane.paneId),
+    async observe(pane) {
+      // A ref from another plane is not an id this catalog can resolve. Refusing it
+      // as a failed read keeps a plane mismatch from arriving as `undefined`, which
+      // every caller reads as "the pane is gone".
+      if (pane.multiplexer !== deps.multiplexer) {
+        throw new Error(
+          `pane ${pane.paneId} belongs to multiplexer "${pane.multiplexer}", not "${deps.multiplexer}"`,
+        );
+      }
+      return deps.readPane(pane.paneId);
+    },
     deliverable: deps.deliverable,
     isWorktreeDirty: deps.isWorktreeDirty,
     worktreeExists: deps.worktreeExists,
@@ -579,10 +624,17 @@ export function createMultiplexerAgentAssets(
       await removeGitWorktree(pi, repoCwd, worktreePath);
       return !fs.existsSync(worktreePath);
     },
-    deleteBranch: (options) =>
-      deleteWorktreeBranch(pi, options, (candidate) =>
+    deleteBranch: async (options, owner) => {
+      // Another plane's placements are not this registry's to read: an attachment
+      // check that cannot be answered is not an unattached checkout, so the branch
+      // is kept rather than the probe asked on another plane's behalf.
+      if (owner !== catalog.multiplexer) {
+        return { kind: "kept", reason: "unverifiable" };
+      }
+      return deleteWorktreeBranch(pi, options, (candidate) =>
         host.isAttached(candidate, { repoCwd: options.repoCwd }),
-      ),
+      );
+    },
     closeRunPlacement: async (ref) => {
       // A settled tracked run's own placement is cleanup's to close even when it
       // adopted the workspace's root pane. Failed-launch cleanup still uses the

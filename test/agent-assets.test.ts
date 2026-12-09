@@ -128,6 +128,7 @@ describe("locate — a tracked run", () => {
       kind: "located",
       source: "tracked",
       id: ID,
+      multiplexer: "herdr",
       branch: BRANCH,
       worktreeManaged: true,
       paneCreated: true,
@@ -136,8 +137,57 @@ describe("locate — a tracked run", () => {
         repoCwd: "/work/repo",
         workspaceId: "w1",
       },
-      pane: { paneId: "w1:p1", tabId: "w1:t1", workspaceId: "w1" },
+      pane: {
+        multiplexer: "herdr",
+        paneId: "w1:p1",
+        tabId: "w1:t1",
+        workspaceId: "w1",
+      },
     });
+  });
+
+  it("keeps the plane a tracked record's address was minted in", async () => {
+    // A tracked address is never re-stamped with the session's multiplexer: another
+    // plane's pane id stays readable only where it was written.
+    const base = hint();
+    const spawn: AgentSpawn = {
+      ...base,
+      execution: {
+        ...base.execution,
+        host: { ...base.execution.host!, multiplexer: "plugin-multiplexer" },
+      },
+    };
+    const assets = assetsFor({
+      // This plane hosts the same checkout in a workspace of its own: that id
+      // describes this registry, not the address the record was minted with.
+      listWorktrees: async () => [worktreeEntry({ workspaceId: "w3" })],
+      listPlacements: async () => [
+        agentRecord({ paneId: "w9:p1", workspaceId: "w9" }),
+      ],
+    });
+
+    const result = await located(await assets.locate(ID, spawn));
+
+    expect(result.multiplexer).toBe("plugin-multiplexer");
+    expect(result.worktree?.workspaceId).toBe("w1");
+    expect(result.pane).toEqual({
+      multiplexer: "plugin-multiplexer",
+      paneId: "w1:p1",
+      tabId: "w1:t1",
+      workspaceId: "w1",
+    });
+  });
+
+  it("stamps a recovered run with this plane, because its reads produced the address", async () => {
+    const assets = assetsFor({
+      listWorktrees: async () => [worktreeEntry({ workspaceId: "w3" })],
+      listPlacements: async () => [agentRecord({ workspaceId: "w3" })],
+    });
+
+    const result = await located(await assets.locate(ID));
+
+    expect(result.multiplexer).toBe("herdr");
+    expect(result.pane?.multiplexer).toBe("herdr");
   });
 
   it("prefers the workspace herdr reports over a stale recorded one", async () => {
@@ -183,6 +233,7 @@ describe("locate — a tracked run", () => {
     const result = await located(await assets.locate(ID, hint()));
 
     expect(result.pane).toEqual({
+      multiplexer: "herdr",
       paneId: "w7:p3",
       tabId: "w7:t1",
       workspaceId: "w7",
@@ -197,6 +248,7 @@ describe("locate — a tracked run", () => {
     const result = await located(await assets.locate(ID, hint()));
 
     expect(result.pane).toEqual({
+      multiplexer: "herdr",
       paneId: "w1:p1",
       tabId: "w1:t1",
       workspaceId: "w1",
@@ -282,6 +334,7 @@ describe("locate — a run with no record", () => {
       kind: "located",
       source: "recovered",
       id: ID,
+      multiplexer: "herdr",
       branch: BRANCH,
       worktreeManaged: true,
       // Nobody survived to prove the extension created the pane.
@@ -291,7 +344,12 @@ describe("locate — a run with no record", () => {
         repoCwd: "/work/repo",
         workspaceId: "w3",
       },
-      pane: { paneId: "w1:p1", tabId: undefined, workspaceId: "w3" },
+      pane: {
+        multiplexer: "herdr",
+        paneId: "w1:p1",
+        tabId: undefined,
+        workspaceId: "w3",
+      },
     });
   });
 
@@ -306,6 +364,7 @@ describe("locate — a run with no record", () => {
     const result = await located(await assets.locate(ID));
 
     expect(result.pane).toEqual({
+      multiplexer: "herdr",
       paneId: "w1:p1",
       tabId: undefined,
       workspaceId: "w3",
@@ -440,10 +499,23 @@ describe("assets members", () => {
     );
     const assets = assetsFor({ readPane });
 
-    await expect(assets.observe({ paneId: "gone" })).resolves.toBeUndefined();
-    await expect(assets.observe({ paneId: "w1:p1" })).resolves.toEqual({
-      state: "working",
-    });
+    await expect(
+      assets.observe({ multiplexer: "herdr", paneId: "gone" }),
+    ).resolves.toBeUndefined();
+    await expect(
+      assets.observe({ multiplexer: "herdr", paneId: "w1:p1" }),
+    ).resolves.toEqual({ state: "working" });
+  });
+
+  it("refuses a pane address another plane minted instead of answering gone", async () => {
+    const readPane = vi.fn(async () => undefined);
+    const assets = assetsFor({ readPane });
+
+    await expect(
+      assets.observe({ multiplexer: "plugin-multiplexer", paneId: "t7" }),
+    ).rejects.toThrow(/belongs to multiplexer/);
+    // The read never happened: an id from another registry means nothing here.
+    expect(readPane).not.toHaveBeenCalled();
   });
 
   it("lets a failed pane read throw (unreadable is not gone)", async () => {
@@ -453,9 +525,9 @@ describe("assets members", () => {
       },
     });
 
-    await expect(assets.observe({ paneId: "w1:p1" })).rejects.toThrow(
-      "herdr down",
-    );
+    await expect(
+      assets.observe({ multiplexer: "herdr", paneId: "w1:p1" }),
+    ).rejects.toThrow("herdr down");
   });
 
   it("exposes the actuator half unchanged", async () => {
@@ -478,11 +550,14 @@ describe("assets members", () => {
     expect(removeSpaceAssociation).toHaveBeenCalledWith(ref);
     expect(closeRunPlacement).toHaveBeenCalledWith(ref);
     await expect(
-      assets.deleteBranch({
-        branch: BRANCH,
-        worktreePath: WT_PATH,
-        repoCwd: "/work/repo",
-      }),
+      assets.deleteBranch(
+        {
+          branch: BRANCH,
+          worktreePath: WT_PATH,
+          repoCwd: "/work/repo",
+        },
+        "herdr",
+      ),
     ).resolves.toEqual({ kind: "deleted" });
   });
 });
@@ -588,6 +663,24 @@ describe("createMultiplexerAgentAssets — bound to a session's multiplexer", ()
       "worktree-association",
     );
     expect(host.release).toHaveBeenNthCalledWith(2, ref, "placement");
+  });
+
+  it("keeps a foreign checkout's branch without asking this plane's registry about it", async () => {
+    const { host, catalog } = engineProbes();
+    const assets = createMultiplexerAgentAssets(
+      {} as never,
+      host as never,
+      catalog,
+    );
+
+    await expect(
+      assets.deleteBranch(
+        { branch: BRANCH, worktreePath: WT_PATH, repoCwd: "/work/repo" },
+        "herdr",
+      ),
+    ).resolves.toEqual({ kind: "kept", reason: "unverifiable" });
+    // Only the plane that minted the address could answer, and it is not this one.
+    expect(host.isAttached).not.toHaveBeenCalled();
   });
 
   it("tears every run's recorded harness down through the registry, and skips any unregistered harness", async () => {

@@ -17,13 +17,25 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 
 import { COWBOY_TOOLS, CONSTRAINED_SAMPLING } from "../cowboy-tools.js";
-import { isActivePhase, lifecycleStatus, type AgentStatus } from "../types.js";
+import {
+  isActivePhase,
+  isListedOwnership,
+  lifecycleStatus,
+  ownerLabel,
+  ownershipOf,
+  type AgentStatus,
+} from "../types.js";
 import {
   CONFIGURED_MODEL_KEY,
   CONFIGURED_THINKING_KEY,
   readModelKey,
 } from "../models/model-request.js";
-import { getHarnessRegistry, getManager, getStore } from "../shell.js";
+import {
+  getHarnessRegistry,
+  getManager,
+  getRuntime,
+  getStore,
+} from "../shell.js";
 import { getAgentConfig } from "../templates/agents/agent-types.js";
 import { formatActiveAgents, runDelegationBatch } from "./protocol.js";
 import type { CowboyAgents } from "./schemas/cowboy-agents.schema.js";
@@ -180,6 +192,16 @@ export async function executeStopAgentTool(
           kind: "unknown",
           agentId,
           activeAgents: formatActiveAgents(),
+        };
+      }
+
+      // Another plane minted this record: its pane id names nothing here, so a
+      // stop could not be delivered to the run it describes.
+      if (!isListedOwnership(ownershipOf(spawn))) {
+        return {
+          kind: "refused",
+          agentId,
+          reason: `it belongs to ${ownerLabel(spawn, getRuntime()?.multiplexer) ?? "another multiplexer"}, so this session cannot reach its pane.`,
         };
       }
 

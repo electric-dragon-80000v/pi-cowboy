@@ -14,8 +14,17 @@
  * process still tracks a later spawn restores and seeds in one pass — which is
  * also how two spawns on one task slug can meet (`reportSlugCollision`).
  *
- * A restored record is a claim, not a fact, so each one is put to
- * `spawn-verification.ts` before it is materialised. The verdict decides:
+ * A restored record is a claim, not a fact — and so is its address. Pane ids are
+ * per-multiplexer names and a record says which one minted it, so a record whose
+ * addresses name another plane is left alone before anything is probed: its pane
+ * cannot be observed from here, and "this session cannot read that address" is not
+ * evidence the run is over. It is held as `not-owned` — listed nowhere this
+ * session acts, published nowhere, and left in the branch where the plane that
+ * can read it will find it — and the start names the agent it left so a record
+ * left for that reason is not mistaken for one recovery lost.
+ *
+ * A record scoped to this session is put to `spawn-verification.ts` before it is
+ * materialised. The verdict decides:
  *
  *   - `adopt-live`  the run may still exist — restore it as recorded;
  *   - `settle`      its process is gone — record the end with a reason, which
@@ -42,13 +51,16 @@
  */
 
 import { createLogger } from "../logger.js";
-import { errorMessage } from "../utils.js";
+import { assertNever, errorMessage } from "../utils.js";
 import {
   ACTIVE_AGENT_PHASES,
+  ownerLabel,
   type AgentLifecycleState,
   type AgentSpawn,
+  type OwnershipKind,
 } from "../types.js";
 import type { DeliverableReport } from "../subagent/deliverable.js";
+import type { AgentMultiplexer } from "./agent-host.js";
 import type { AgentSpawnStore } from "./agent-spawn-store.js";
 import {
   markReportDelivered,
@@ -56,7 +68,11 @@ import {
   type ReconciledDelivery,
 } from "./result-reconciliation.js";
 import type { SpawnJournal } from "./spawn-journal.js";
-import { spawnFromRecord, type SpawnRecord } from "./spawn-record.js";
+import {
+  recordScopedTo,
+  spawnFromRecord,
+  type SpawnRecord,
+} from "./spawn-record.js";
 import type { Verdict } from "./spawn-verification.js";
 
 const log = createLogger("adoption");
@@ -71,6 +87,12 @@ export type VerdictSource = (record: SpawnRecord) => Promise<Verdict>;
 export interface AdoptSpawnRecordsRequest {
   readonly journal: SpawnJournal;
   readonly store: AgentSpawnStore;
+  /**
+   * The multiplexer this session runs. A record whose addresses were minted by
+   * another one is left for that plane rather than verified: pane ids are not
+   * portable, and asking this plane about one would read a live run as gone.
+   */
+  readonly multiplexer: AgentMultiplexer;
   /** How a restored record is checked. Production always has a multiplexer to ask. */
   readonly verdictOf: VerdictSource;
   /** The report a record's file holds that the parent has not been shown. */
@@ -84,18 +106,29 @@ export interface AdoptSpawnRecordsRequest {
 }
 
 /**
- * What to materialise for one record. A pure answer — nothing is written here,
- * so the probes can run concurrently and the journal can be applied afterwards in
- * record order.
+ * What to materialise for one record: the record's ownership, or the tombstone an
+ * owned record may owe instead. The ownership arms take their tags from
+ * `OwnershipKind`, so a plane this decision does not account for is a type error
+ * rather than a string that quietly falls through. A pure answer — nothing is
+ * written here, so the probes can run concurrently and the journal can be applied
+ * afterwards in record order.
  */
 type Restored =
   | {
-      readonly kind: "restored";
+      readonly kind: Extract<OwnershipKind, "owned">;
       readonly record: SpawnRecord;
       /** The branch does not yet hold this shape — the only reason a restore writes. */
       readonly writeBack: boolean;
       /** Words the parent has not been shown, for delivery once the session can send. */
       readonly delivery?: ReconciledDelivery;
+    }
+  /**
+   * The record belongs to another multiplexer: this session cannot observe its
+   * pane or write its end, so it is left exactly as recorded.
+   */
+  | {
+      readonly kind: Extract<OwnershipKind, "not-owned">;
+      readonly record: SpawnRecord;
     }
   /** A tombstone is owed: the record is over and nothing is materialised. */
   | { readonly kind: "dropped" };
@@ -155,19 +188,25 @@ async function decide(
   request: AdoptSpawnRecordsRequest,
   at: number,
 ): Promise<Restored> {
+  // Checked before any probe, and before the queue demotion: another plane's
+  // address is not one this session can read, so its record is neither observed,
+  // settled, nor forgotten here.
+  if (!recordScopedTo(record, request.multiplexer)) {
+    return { kind: "not-owned", record };
+  }
   // A queued entry is settled by the demotion, never put to the verifier: it
   // never had a pane or a process to observe.
   const demoted = demoteQueued(record, at);
   if (demoted !== record) {
     return {
-      kind: "restored",
+      kind: "owned",
       record: demoted,
       writeBack: true,
     };
   }
   if (isInFlight(record)) return verifyInFlight(record, request, at);
   if (isSettled(record)) return reconcileSettled(record, request);
-  return { kind: "restored", record, writeBack: false };
+  return { kind: "owned", record, writeBack: false };
 }
 
 /** An in-flight record: the one phase whose claim is still a claim. */
@@ -198,7 +237,7 @@ async function recoverReport(
   const report = await request.owedReport(record);
   if (report === null) return null;
   return {
-    kind: "restored",
+    kind: "owned",
     record: settledWithReport(record, report, at),
     writeBack: true,
     delivery: { kind: "settled", spawnId: record.id },
@@ -214,9 +253,9 @@ async function reconcileSettled(
   request: AdoptSpawnRecordsRequest,
 ): Promise<Restored> {
   const report = await request.owedReport(record);
-  if (report === null) return { kind: "restored", record, writeBack: false };
+  if (report === null) return { kind: "owned", record, writeBack: false };
   return {
-    kind: "restored",
+    kind: "owned",
     record: markReportDelivered(record, report),
     writeBack: true,
     delivery: {
@@ -238,7 +277,7 @@ async function verifyInFlight(
     case "adopt-live":
       // The watching supervisor delivers whatever the file already holds.
       return {
-        kind: "restored",
+        kind: "owned",
         record,
         writeBack: false,
       };
@@ -259,12 +298,30 @@ async function verifyInFlight(
       );
       // The end is news the branch does not have, so the apply pass writes it.
       return {
-        kind: "restored",
+        kind: "owned",
         record: settled,
         writeBack: true,
       };
     }
   }
+}
+
+/**
+ * The warning one left-alone record earns. A start that quietly omits a live
+ * agent reads as recovery losing work, so the notice names the agent, the
+ * worktree it ran in, and the plane its record belongs to.
+ */
+function notOwnedNotice(
+  record: SpawnRecord,
+  multiplexer: AgentMultiplexer,
+): string {
+  const owner = ownerLabel(record, multiplexer) ?? "another multiplexer";
+  const worktree = record.display.worktree;
+  const agent =
+    worktree === undefined
+      ? `agent ${record.id}`
+      : `agent ${record.id} (worktree "${worktree.branch}")`;
+  return `Cowboy did not restore ${agent}: it belongs to ${owner}, and this session runs "${multiplexer}". Its pane was not checked, and the record stays in the session for the multiplexer that minted it to restore.`;
 }
 
 /**
@@ -356,18 +413,35 @@ export async function adoptSpawnRecords(
       // exactly like a record that could not be materialised.
       if (outcome.status === "rejected") throw outcome.reason;
       const restored = outcome.value;
-      if (restored.kind === "dropped") {
-        journal.forget(record.id);
-        continue;
+      switch (restored.kind) {
+        case "not-owned":
+          // Held, never written: a tombstone here would end a run for the plane
+          // that can still read its address, and the record itself is not ours to
+          // restate. Keeping it in the store is what lets the plane that minted it
+          // find it again, while the listing this session acts on leaves it out.
+          store.add(spawnFromRecord(restored.record, "not-owned"));
+          request.notify?.(
+            notOwnedNotice(restored.record, request.multiplexer),
+            "warning",
+          );
+          break;
+        case "dropped":
+          journal.forget(record.id);
+          break;
+        case "owned": {
+          const spawn = spawnFromRecord(restored.record, "owned");
+          store.add(spawn);
+          // One write per restore: the shape the branch does not already hold.
+          if (restored.writeBack) journal.record(spawn);
+          if (restored.delivery !== undefined) {
+            request.onReportOwed?.(restored.delivery);
+          }
+          reportSlugCollision(spawn, request);
+          break;
+        }
+        default:
+          assertNever(restored);
       }
-      const spawn = spawnFromRecord(restored.record);
-      store.add(spawn);
-      // One write per restore: the shape the branch does not already hold.
-      if (restored.writeBack) journal.record(spawn);
-      if (restored.delivery !== undefined) {
-        request.onReportOwed?.(restored.delivery);
-      }
-      reportSlugCollision(spawn, request);
     } catch (error) {
       // One unreadable record is one lost agent, never a lost session.
       log.warn("spawn record could not be restored", {
@@ -382,8 +456,10 @@ export async function adoptSpawnRecords(
   }
 
   // The other direction: a spawn this process still tracks that the branch has
-  // never heard of. Written through the journal rather than through a publish,
-  // so adoption is the same whether or not an observer is bound yet.
+  // never heard of. Only this session's own spawns seed the branch; a not-owned
+  // record came from it and is already written. Written through the journal
+  // rather than through a publish, so adoption is the same whether or not an
+  // observer is bound yet.
   for (const spawn of store.list()) {
     if (remembered.has(spawn.id)) continue;
     journal.record(spawn);

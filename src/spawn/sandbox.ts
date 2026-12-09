@@ -370,6 +370,7 @@ export class AgentSandbox {
       {
         worktree: {
           workspaceId: placement.ref.workspaceId,
+          multiplexer: placement.ref.multiplexer,
           worktreePath: placement.checkout.path,
           repoCwd: placement.checkout.repoCwd,
           branchName: placement.checkout.branch,
@@ -544,7 +545,12 @@ async function adoptWorktree(
 
 // --- Allocation failure ---
 
-/** Bind direct herdr and git functions to the teardown orchestrator; the host never destroys filesystem state. */
+/**
+ * Bind direct herdr and git functions to the teardown orchestrator; the host never destroys filesystem state.
+ *
+ * Teardown only ever targets the placement this sandbox adopted, so the branch
+ * probe asks the registry that placement's address was minted in.
+ */
 function cleanupDeps(pi: ExtensionAPI, host: AgentHost): CleanupDeps {
   return {
     isWorktreeDirty: (worktreePath) => isWorktreeDirty(pi, worktreePath),

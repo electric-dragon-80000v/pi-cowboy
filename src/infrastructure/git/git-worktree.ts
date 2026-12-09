@@ -36,8 +36,12 @@ export type BranchCleanupResult =
   | { kind: "deleted" }
   /** Not a branch this code may delete, or the branch is already gone. */
   | { kind: "not-applicable" }
-  /** Kept: "unmerged" (commits not in parent HEAD) or "checked-out" (still in use by a worktree). */
-  | { kind: "kept"; reason: "unmerged" | "checked-out" }
+  /**
+   * Kept: "unmerged" (commits not in parent HEAD), "checked-out" (still in use by
+   * a worktree), or "unverifiable" (no registry that could hold the checkout was
+   * allowed to answer).
+   */
+  | { kind: "kept"; reason: "unmerged" | "checked-out" | "unverifiable" }
   /** The delete itself failed. */
   | { kind: "delete-failed"; detail: string };
 

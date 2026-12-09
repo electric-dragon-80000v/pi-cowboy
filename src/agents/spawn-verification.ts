@@ -63,7 +63,7 @@ export function createSpawnVerification(
     try {
       // The locator wants the spawn as its hint, and a record is what produces one;
       // deriving it here keeps the pair out of every caller.
-      return await deps.locate(record.id, spawnFromRecord(record));
+      return await deps.locate(record.id, spawnFromRecord(record, "owned"));
     } catch {
       // A failed locate is not a failed agent: nothing to decide on, so keep it.
       return { kind: "not-found", id: record.id };

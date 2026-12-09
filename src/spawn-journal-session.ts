@@ -52,8 +52,9 @@ export interface SessionSpawnJournal {
 /**
  * Bind this session's journal and seed the store from it: a reload restores what
  * memory lost, a replacement session is told what this process still tracks (see
- * spawn-adoption.ts). Each restored record is verified against the session's own
- * multiplexer before it is trusted.
+ * spawn-adoption.ts). A record another multiplexer minted is left for that plane,
+ * with a warning naming the agent and its worktree, and each one scoped to this
+ * session is verified through the same multiplexer before it is trusted.
  */
 export async function bindSessionSpawnJournal(
   pi: ExtensionAPI,
@@ -96,6 +97,7 @@ export async function bindSessionSpawnJournal(
   await adoptSpawnRecords({
     journal,
     store: getAgentSpawns(),
+    multiplexer: runtime.multiplexer,
     verdictOf: (record: SpawnRecord): Promise<Verdict> =>
       verification.verdict(record),
     owedReport: (record) => reconciliation.owed(record),

@@ -247,6 +247,7 @@ function locatedFromHint(spawn: AgentSpawn): Located {
     kind: "located",
     source: "tracked",
     id: spawn.id,
+    multiplexer: ref?.multiplexer ?? "herdr",
     branch:
       worktree?.branch ??
       buildWorktreeBranch(
@@ -265,7 +266,12 @@ function locatedFromHint(spawn: AgentSpawn): Located {
             workspaceId: ref?.workspaceId,
           },
     pane: ref
-      ? { paneId: ref.paneId, tabId: ref.tabId, workspaceId: ref.workspaceId }
+      ? {
+          multiplexer: ref.multiplexer,
+          paneId: ref.paneId,
+          tabId: ref.tabId,
+          workspaceId: ref.workspaceId,
+        }
       : null,
   };
 }
@@ -397,11 +403,17 @@ function artifacts(
 ): LocatedArtifacts {
   return {
     id: ID,
+    multiplexer: "herdr",
     branch: BRANCH,
     worktreeManaged: true,
     paneCreated: true,
     worktree: { path: WT_PATH, repoCwd: "/work/repo", workspaceId: "w1" },
-    pane: { paneId: "w1:p1", tabId: "w1:t1", workspaceId: "w1" },
+    pane: {
+      multiplexer: "herdr",
+      paneId: "w1:p1",
+      tabId: "w1:t1",
+      workspaceId: "w1",
+    },
     ...overrides,
   };
 }
@@ -412,6 +424,7 @@ describe("planRecovered", () => {
       kind: "worktree",
       worktree: {
         workspaceId: "w1",
+        multiplexer: "herdr",
         worktreePath: WT_PATH,
         repoCwd: "/work/repo",
         branchName: BRANCH,
@@ -494,6 +507,7 @@ const ADOPTED_REF: AgentHostRef = { ...REF, paneCreated: false };
 
 const TARGET: WorktreeTarget = {
   workspaceId: "w1",
+  multiplexer: "herdr",
   worktreePath: WT_PATH,
   repoCwd: "/work/repo",
   branchName: BRANCH,
@@ -624,13 +638,19 @@ describe("removeWorktree", () => {
   const adopted = (path: string) => ({
     worktree: {
       workspaceId: "w1",
+      multiplexer: "herdr",
       worktreePath: path,
       branchName: BRANCH,
       repoCwd: "/work/repo",
     } satisfies WorktreeTarget,
   });
   const gitOnly = (path: string) => ({
-    worktree: { worktreePath: path, branchName: BRANCH, repoCwd: "/work/repo" },
+    worktree: {
+      multiplexer: "herdr",
+      worktreePath: path,
+      branchName: BRANCH,
+      repoCwd: "/work/repo",
+    } satisfies WorktreeTarget,
   });
 
   it("removes a herdr-adopted worktree without stopping anything, then deletes its branch", async () => {
@@ -1091,11 +1111,12 @@ function recoveredArtifacts(overrides: Partial<Located> = {}): Located {
     kind: "located",
     source: "recovered",
     id: ID,
+    multiplexer: "herdr",
     branch: BRANCH,
     worktreeManaged: true,
     paneCreated: false,
     worktree: { path: WT_PATH, repoCwd: "/work/repo", workspaceId: "w1" },
-    pane: { paneId: "w1:p1", workspaceId: "w1" },
+    pane: { multiplexer: "herdr", paneId: "w1:p1", workspaceId: "w1" },
     ...overrides,
   };
 }
@@ -1381,7 +1402,12 @@ describe("cleanup — a recovered run", () => {
         recoveredArtifacts({
           branch: BRANCH,
           paneCreated: true,
-          pane: { paneId: "w1:p1", tabId: "w1:t1", workspaceId: "w1" },
+          pane: {
+            multiplexer: "herdr",
+            paneId: "w1:p1",
+            tabId: "w1:t1",
+            workspaceId: "w1",
+          },
         }),
       ),
     });
