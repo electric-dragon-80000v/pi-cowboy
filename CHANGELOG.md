@@ -1,3 +1,10 @@
+# [0.52.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.51.0...v0.52.0) (2026-12-10)
+
+
+### Features
+
+* **multiplexer:** support Rex as multiplexer backend ([e7eaee1](https://github.com/electric-dragon-80000v/pi-cowboy/commit/e7eaee196da4e0e5c1fa159c7c59ed44824653fd))
+
 # [0.51.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.50.2...v0.51.0) (2026-12-10)
 
 
