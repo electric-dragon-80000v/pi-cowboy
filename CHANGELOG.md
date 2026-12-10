@@ -1,3 +1,11 @@
+# [0.51.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.50.2...v0.51.0) (2026-12-10)
+
+
+### Features
+
+* **orchestrator:** add agent status watchdog and a stall detecting orchestrator ([8b7cff6](https://github.com/electric-dragon-80000v/pi-cowboy/commit/8b7cff6204460df173223df49e55c9304a9aded1))
+* **orchestrator:** add agent status watchdog and a stall detecting orchestrator (fixes [#72](https://github.com/electric-dragon-80000v/pi-cowboy/issues/72)) ([b143309](https://github.com/electric-dragon-80000v/pi-cowboy/commit/b143309d178cf45c33159991f5b8c29d475c2aab))
+
 ## [0.50.2](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.50.1...v0.50.2) (2026-12-10)
 
 
