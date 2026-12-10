@@ -10,7 +10,7 @@
 
 `pi-cowboy` is a multi-agent orchestrator for [pi](https://pi.dev). Break a large job into focused subtasks, hand them off to background agents running in parallel, and consolidate them when they finish.
 
-It supports both [Herdr](https://github.com/herdrdev/herdr) and [Herdr App](https://github.com/herdrdev/herdr-app) as its multiplexer backend.
+It supports both [Herdr](https://github.com/herdrdev/herdr), [Herdr App](https://github.com/herdrdev/herdr-app) and [Rex](https://superlogical.com/rex/) as its multiplexer backend.
 
 Each agent runs in its own terminal pane and works in an isolated copy-on-write Git worktree. You can watch agents work in real time, jump into any pane to steer them, or mix and match harnesses like Pi, Claude Code, OpenCode, and Codex in the same session. When the work is finished, `pi-cowboy` cleans up the leftovers for you.
 
@@ -38,9 +38,9 @@ The numbers below come from a Git repository on macOS with 153,607 files in tota
 | Classic `git worktree add`                     | no ❌               | 479 MiB      |
 | Classic `git worktree add` + copy of untracked | yes ✅              | 27 GiB       |
 
-### Live visibility in Herdr and Herdr App
+### Live visibility in Herdr, Herdr App and Rex
 
-Each task gets its own shell, a visible terminal pane you can open at any time, and notifications when an agent needs your attention.
+Each task gets its own shell, a visible interactive terminal you can view at any time, and notifications when an agent needs your attention.
 
 ### Custom workflows
 
