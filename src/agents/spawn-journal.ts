@@ -21,6 +21,7 @@
 import { createLogger } from "../logger.js";
 import { errorMessage } from "../utils.js";
 import type { AgentSpawn } from "../types.js";
+import { CURRENT_RECORD_VERSION } from "./spawn-record-migration.js";
 import {
   decodeJournalEntry,
   encodeForget,
@@ -156,7 +157,7 @@ export function createSpawnJournal(deps: SpawnJournalDeps): SpawnJournal {
       const content = signature(record);
       if (lastWritten.get(record.id) === content) return;
       lastWritten.set(record.id, content);
-      append({ v: 1, kind: "spawn", at: now(), record });
+      append({ v: CURRENT_RECORD_VERSION, kind: "spawn", at: now(), record });
     },
 
     forget(spawnId: string): void {

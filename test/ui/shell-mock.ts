@@ -47,6 +47,7 @@ export const shellState = {
   pi: undefined as unknown,
   coordinator: null as unknown,
   manager: null as unknown,
+  watchdog: null as unknown,
   runtime: null as unknown,
   sessionTemplates: emptyTemplates(),
   agentSpawns: new AgentSpawnStore(),
@@ -94,6 +95,12 @@ export function resetShell(): void {
   shellState.pi = undefined;
   shellState.coordinator = null;
   shellState.manager = null;
+  shellState.watchdog = {
+    start() {},
+    stop() {},
+    rearm() {},
+    sweep: async () => {},
+  };
   shellState.runtime = null;
   shellState.sessionTemplates = emptyTemplates();
   shellState.agentSpawns = new AgentSpawnStore();
@@ -124,7 +131,9 @@ export const getCoordinator = (): unknown => shellState.coordinator;
 export const getCoordinatorOrNull = (): unknown => shellState.coordinator;
 export const getManager = (): unknown => shellState.manager;
 export const getManagerOrNull = (): unknown => shellState.manager;
+export const getWatchdog = (): unknown => shellState.watchdog;
 export const getRuntime = (): unknown => shellState.runtime;
+export const getRuntimeOrNull = (): unknown => shellState.runtime;
 export const getSessionTemplates = (): SessionTemplates =>
   shellState.sessionTemplates;
 export const getAgentSpawns = (): AgentSpawnStore => shellState.agentSpawns;

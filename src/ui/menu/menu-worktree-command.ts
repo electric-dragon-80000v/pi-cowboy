@@ -235,7 +235,7 @@ export function worktreeCommandLevel(
           materialization: getWorktreeMaterialization(),
           dirtyCheckout,
           notify,
-          host: getRuntime()!.host,
+          host: getRuntime().host,
         });
       } catch (err) {
         report.failed("Worktree creation failed", err);

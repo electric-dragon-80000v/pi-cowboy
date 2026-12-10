@@ -28,6 +28,10 @@ import {
   type HarnessFamily,
 } from "../agents/harness.js";
 import { DEFAULT_MAX_EXCLUDED_RATIO } from "../agents/handover.js";
+import {
+  DEFAULT_STALL_THRESHOLD_SECONDS,
+  DEFAULT_WATCHDOG_POLLING_PERIOD_SECONDS,
+} from "../agents/watchdog.js";
 import type { EnvOverrides } from "../agents/harness/env-overrides.js";
 import { isRecord } from "../predicates.js";
 import { parsePoolKey } from "../concurrency-pools.js";
@@ -70,6 +74,13 @@ import {
   CONCURRENCY_LIMIT_EXPECTED,
   ConcurrencyLimitSchema,
 } from "./concurrency-limit.js";
+import {
+  CONFIGURED_WATCHDOG_POLLING_PERIOD_EXPECTED,
+  STALL_THRESHOLD_EXPECTED,
+  StallThresholdSecondsSchema,
+  WatchdogPollingPeriodSchema,
+  type WatchdogPollingPeriod,
+} from "./watchdog-polling.js";
 
 export type { ConfigIO, RawConfig, RawConcurrency } from "./config-io.js";
 
@@ -217,6 +228,10 @@ interface ResolvedAgentSettings {
   readonly worktreeCheckoutType: WorktreeCheckoutType;
   /** The share of complete native handover records that may be unreadable before handover is refused (0 to 1). */
   readonly handoverMaxExcludedRatio: number;
+  /** Seconds between watchdog sweeps over live runs, or the off value. */
+  readonly watchdogInterval: WatchdogPollingPeriod;
+  /** Seconds a run may look quiet before its phase reads as stalled. */
+  readonly stallThreshold: number;
   /** Harness for agents whose template omits `harness_type`. */
   readonly harnessType: AnyHarnessId;
 }
@@ -278,6 +293,9 @@ export class ConfigStore {
         a.worktreeCheckoutType ?? DEFAULT_WORKTREE_CHECKOUT_TYPE,
       handoverMaxExcludedRatio:
         a.handoverMaxExcludedRatio ?? DEFAULT_MAX_EXCLUDED_RATIO,
+      watchdogInterval:
+        a.watchdogInterval ?? DEFAULT_WATCHDOG_POLLING_PERIOD_SECONDS,
+      stallThreshold: a.stallThreshold ?? DEFAULT_STALL_THRESHOLD_SECONDS,
       harnessType: a.harnessType ?? DEFAULT_HARNESS,
     };
   }
@@ -700,6 +718,32 @@ export class ConfigStore {
         this.setAgentLayerEntry("worktreeCheckoutType", policy, "global"),
       setHarnessType: (harnessType: AnyHarnessId) =>
         this.setAgentLayerEntry("harnessType", harnessType, "global"),
+      /** `"off"` turns polling off; undefined clears back to the default period. */
+      setWatchdogPollingPeriod: (
+        seconds: WatchdogPollingPeriod | undefined,
+      ) => {
+        if (
+          seconds !== undefined &&
+          !WatchdogPollingPeriodSchema.safeParse(seconds).success
+        ) {
+          throw new RangeError(
+            `Invalid watchdog interval ${JSON.stringify(seconds)}: expected ${CONFIGURED_WATCHDOG_POLLING_PERIOD_EXPECTED}.`,
+          );
+        }
+        this.setAgentLayerEntry("watchdogInterval", seconds, "global");
+      },
+      /** Undefined clears back to the default threshold. */
+      setStallThreshold: (seconds: number | undefined) => {
+        if (
+          seconds !== undefined &&
+          !StallThresholdSecondsSchema.safeParse(seconds).success
+        ) {
+          throw new RangeError(
+            `Invalid stall threshold ${JSON.stringify(seconds)}: expected ${STALL_THRESHOLD_EXPECTED}.`,
+          );
+        }
+        this.setAgentLayerEntry("stallThreshold", seconds, "global");
+      },
       /**
        * One harness's default, written entry-wise: the map is a whole value in
        * the file, so writing it whole would drop every other harness's entry.

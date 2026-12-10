@@ -173,7 +173,7 @@ export async function cowboyCompletions(
     {
       value: "status",
       label: "status",
-      description: "List spawned, queued and settled agents",
+      description: "List running, queued and settled agents",
     },
     {
       value: "spawn",

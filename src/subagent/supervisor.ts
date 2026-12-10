@@ -64,7 +64,7 @@ export interface ProcessSupervisor {
    * A report the run had already written is news like any other, not a baseline to
    * swallow. A run reaches this seam either because a launch is about to replace
    * the file, because a revive already deleted it, or because a reload restored a
-   * record that is still `spawned` — and a run only stays `spawned` when no
+   * record that is still `running` — and a run only stays `running` when no
    * settlement happened, settlement being what delivers a report. So whatever is on
    * disk here has not been handed to a parent, which is why it settles normally.
    */
@@ -215,7 +215,7 @@ export class ProcessSupervisorEngine implements ProcessSupervisor {
    * host round trip slower than the interval cannot stack observations.
    *
    * An adopted run's existing report is news like any other, and is not treated as
-   * already delivered: a record survives as `spawned` only when no settlement —
+   * already delivered: a record survives as `running` only when no settlement —
    * which is what delivers a report — ever happened for it (see `adopt`).
    */
   watch(): Promise<SubagentExitOutcome> {

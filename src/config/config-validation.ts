@@ -30,6 +30,12 @@ import {
   CONCURRENCY_LIMIT_EXPECTED,
   isConcurrencyLimit,
 } from "./concurrency-limit.js";
+import {
+  CONFIGURED_WATCHDOG_POLLING_PERIOD_EXPECTED,
+  STALL_THRESHOLD_EXPECTED,
+  StallThresholdSecondsSchema,
+  WatchdogPollingPeriodSchema,
+} from "./watchdog-polling.js";
 
 /** One agent key's schema, and the wording a warning names its expected shape with. */
 interface KeySpec {
@@ -51,6 +57,16 @@ const RATIO: KeySpec = {
   schema: z.number().min(0).max(1),
   expected: "a number from 0 to 1",
   fix: FILE_FIX,
+};
+/** A poll period: seconds with millisecond precision, or `"off"` for no polling. */
+const WATCHDOG_POLLING_PERIOD: KeySpec = {
+  schema: WatchdogPollingPeriodSchema,
+  expected: CONFIGURED_WATCHDOG_POLLING_PERIOD_EXPECTED,
+};
+/** A stall threshold: seconds with millisecond precision, from five. */
+const STALL_THRESHOLD: KeySpec = {
+  schema: StallThresholdSecondsSchema,
+  expected: STALL_THRESHOLD_EXPECTED,
 };
 
 const MODEL_KEY: KeySpec = {
@@ -136,6 +152,8 @@ const AGENT_KEY_SPECS: Record<string, KeySpec> = {
   worktreeMaterialization: WORKTREE_MATERIALIZATION,
   worktreeCheckoutType: WORKTREE_CHECKOUT_TYPE,
   handoverMaxExcludedRatio: RATIO,
+  watchdogInterval: WATCHDOG_POLLING_PERIOD,
+  stallThreshold: STALL_THRESHOLD,
   // The harness setting takes any harness id — a built-in's or a plugin's — and
   // so does `harness_type`, on a template and in a tool call. Config cannot
   // check registration (it loads before any plugin does), so the value is shape

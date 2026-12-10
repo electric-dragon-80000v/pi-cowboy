@@ -3,7 +3,11 @@
  */
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import type { AgentWorktree } from "../../types.js";
+import {
+  withoutCues,
+  type AgentWorktree,
+  type SpawnOrchestration,
+} from "../../types.js";
 import type { HarnessModelOptions } from "../../agents/harness/harness-registry.js";
 import {
   resolveDefaultOrchestrator,
@@ -68,7 +72,7 @@ export function spawnWizardLevel(
           materialization: getWorktreeMaterialization(),
           dirtyCheckout: resolveWorktreeCheckoutType(agentType),
           notify: (message, kind) => ctx.ui.notify(message, kind),
-          host: getRuntime()!.host,
+          host: getRuntime().host,
         });
       } catch (err) {
         ctx.ui.notify(
@@ -126,9 +130,15 @@ export function spawnWizardLevel(
             );
 
       const coordinator = getCoordinator();
-      const orchestration = resolveDefaultOrchestrator((message, kind) => {
+      const template = resolveDefaultOrchestrator((message, kind) => {
         ctx.ui.notify(message, kind);
       });
+      // The mode and the template travel as one value: a manual spawn is handed
+      // the cue-less template, so it carries no wording it can never use.
+      const orchestration: SpawnOrchestration =
+        configuration.orchestrate === "manual"
+          ? { mode: "manual", template: withoutCues(template) }
+          : { mode: "auto", template };
       try {
         await coordinator.spawn(session, {
           spawnId,
@@ -137,7 +147,6 @@ export function spawnWizardLevel(
           prompt,
           description,
           orchestration,
-          orchestrate: configuration.orchestrate,
           modelChoice: configuration.modelChoice,
           worktree: runWorktree,
           hostRef: sandbox?.hostRef,

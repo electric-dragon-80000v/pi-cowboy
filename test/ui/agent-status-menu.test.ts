@@ -133,7 +133,7 @@ function baseSpawn(overrides: {
 function spawnedSpawn(id = "abcd1234-spawned-id"): AgentSpawn {
   return baseSpawn({
     id,
-    lifecycle: { phase: "spawned", startedAt: Date.now() },
+    lifecycle: { phase: "running", startedAt: Date.now() },
     host: true,
     worktree: true,
   });
@@ -317,7 +317,7 @@ describe("Agent status — the list", () => {
     expect(session.title()).toBe("Status");
     const text = session.text();
     expect(text).toMatch(
-      /◈ abcd1234-spawned-id • pi • general-purpose • spawned • <1s • wt:cow-fix-login-abcd1234/,
+      /◈ abcd1234-spawned-id • pi • general-purpose • running • <1s • wt:cow-fix-login-abcd1234/,
     );
     expect(text).toMatch(
       /✓ beef5678-completed • pi • general-purpose • completed • <1s/,
@@ -329,7 +329,7 @@ describe("Agent status — the list", () => {
     installManager([
       baseSpawn({
         id: "abcd1234-spawned-id",
-        lifecycle: { phase: "spawned", startedAt: Date.now() },
+        lifecycle: { phase: "running", startedAt: Date.now() },
         host: true,
         harness: "opencode",
       }),

@@ -25,10 +25,14 @@ import { errorMessage, modelChoiceKey } from "../utils.js";
 import {
   ACTIVE_AGENT_PHASES,
   ALL_AGENT_PHASES,
+  LIVE_AGENT_PHASES,
   hasOutcome,
+  isLiveSpawn,
   lifecycleStartTime,
   type AgentPhase,
   type AgentSpawn,
+  type LiveAgentSpawn,
+  type LivePhase,
   type StopInitiator,
   type WorktreeRetentionReason,
 } from "../types.js";
@@ -83,6 +87,9 @@ type OnAgentComplete = (spawn: AgentSpawn) => void;
 /** A report from an agent that already settled: news beyond its recorded result. */
 type OnAgentFollowUp = (spawn: AgentSpawn, deliverable: string) => void;
 
+/** A sweep's reading of one live run, told only once it has landed in the record. */
+type OnPhaseObserved = (spawn: AgentSpawn, phase: LivePhase) => void;
+
 const log = createLogger("manager");
 
 /** A handover this controller refuses before a session sees it, in the session's outcome shape. */
@@ -120,6 +127,7 @@ export class AgentManager {
   private readonly sessions = new Map<string, SubagentSession>();
   private onComplete?: OnAgentComplete;
   private onFollowUp?: OnAgentFollowUp;
+  private onPhaseObserved?: OnPhaseObserved;
   /**
    * Teardowns in flight, by agent id. One teardown owns an id's artifacts at a
    * time: a cleanup that arrives while one runs waits for it instead of racing
@@ -203,6 +211,9 @@ export class AgentManager {
   }
   setOnFollowUp(cb: OnAgentFollowUp): void {
     this.onFollowUp = cb;
+  }
+  setOnPhaseObserved(cb: OnPhaseObserved): void {
+    this.onPhaseObserved = cb;
   }
   /**
    * Mint a spawn id unique across every retained spawn, settled ones included:
@@ -423,6 +434,11 @@ export class AgentManager {
    * ALL_AGENT_PHASES for status. Another plane's records are held but never
    * listed here — nothing this session runs acts on them.
    */
+  /** The runs that have a process, with the start time a watcher dates them by. */
+  liveAgents(): LiveAgentSpawn[] {
+    return this.listAgents(LIVE_AGENT_PHASES).filter(isLiveSpawn);
+  }
+
   listAgents(phases: readonly AgentPhase[] = ALL_AGENT_PHASES): AgentSpawn[] {
     return getAgentSpawns()
       .list(phases)
@@ -430,6 +446,39 @@ export class AgentManager {
         (a, b) =>
           lifecycleStartTime(b.lifecycle) - lifecycleStartTime(a.lifecycle),
       );
+  }
+
+  /**
+   * Let one run's reading land in the session that owns it, then report the
+   * phase that landed. A spawn with no session — one another plane minted, or
+   * one this session could not attach — has nothing to write to, and a reading
+   * the run already has changes nothing, so neither is news.
+   */
+  applyObservedPhase(id: string, phase: LivePhase): void {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    const before = this.getSpawn(id)?.lifecycle.phase;
+    session.observePhase(phase);
+    const spawn = this.getSpawn(id);
+    if (spawn === undefined || before === undefined) return;
+    if (spawn.lifecycle.phase === before) return;
+    // A listener that throws fails this observation's report, not the phase
+    // already recorded; the throw reaches whoever asked for the observation.
+    this.onPhaseObserved?.(spawn, phase);
+  }
+
+  /**
+   * Whether this run's process is active in its pane. A run still launching has
+   * placed its pane but has no turn yet, and a session this one does not track
+   * has no process it could vouch for.
+   */
+  isRunActive(id: string): boolean {
+    return this.sessions.get(id)?.isActive() ?? false;
+  }
+
+  /** The 1-based FIFO place of a queued spawn; null when the pool holds no entry for it. */
+  queuePosition(id: string): number | null {
+    return this.pools.queuePosition(id);
   }
 
   async abort(id: string, initiator?: StopInitiator): Promise<boolean> {

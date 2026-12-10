@@ -20,7 +20,7 @@ const ID_C = "c3d4e5f6";
 function spawnedSpawn(id: string): AgentSpawn {
   return {
     id,
-    lifecycle: { phase: "spawned", startedAt: 1 },
+    lifecycle: { phase: "running", startedAt: 1 },
     display: { type: "general-purpose" },
   } as AgentSpawn;
 }

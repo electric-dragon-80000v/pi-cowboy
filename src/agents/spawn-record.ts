@@ -16,22 +16,31 @@
 
 import * as path from "node:path";
 import { z } from "zod";
-import type { OrchestratorConfig } from "../templates/orchestrators/types.js";
-import { foreignAddressPlanes } from "../types.js";
+import {
+  DEFAULT_ORCHESTRATE_MODE,
+  foreignAddressPlanes,
+  withoutCues,
+} from "../types.js";
 import type {
   AgentLifecycleState,
   AgentSpawn,
   AgentWorktree,
+  ManualOrchestration,
   OrchestrateMode,
   OwnershipKind,
 } from "../types.js";
+import type { OrchestratorConfig } from "../templates/orchestrators/types.js";
 import { SPAWN_ID_ALPHABET, SPAWN_ID_LENGTH } from "../spawn/spawn-id.js";
+import {
+  CURRENT_RECORD_VERSION,
+  migrateJournalEntry,
+} from "./spawn-record-migration.js";
 import type { AgentMultiplexer } from "./agent-host.js";
 import type { AgentInvocation } from "./types.js";
 
 /** One spawn as the session last saw it. Pure agent state: the clock is on the entry. */
 export interface SpawnRecord {
-  readonly v: 1;
+  readonly v: typeof CURRENT_RECORD_VERSION;
   readonly id: string;
   readonly lifecycle: AgentLifecycleState;
   readonly display: SpawnRecordDisplay;
@@ -44,11 +53,27 @@ export interface SpawnRecord {
  * transcript's call renderer and belongs to that session's rendering rather
  * than to the agent's state.
  */
+/**
+ * One orchestration template as it travels. `cues` is absent on a manual run's
+ * record: that run was not asked to report, so the record of it carries no cue
+ * wording at all.
+ */
+export interface SpawnRecordOrchestration {
+  readonly name: string;
+  readonly displayName?: string;
+  readonly cues?: {
+    readonly spawned: string;
+    readonly queued: string;
+    readonly settled?: string;
+  };
+  readonly guidance: string;
+}
+
 export interface SpawnRecordDisplay {
   readonly type: string;
   readonly description: string;
   readonly taskSlug?: string;
-  readonly orchestration: OrchestratorConfig;
+  readonly orchestration: SpawnRecordOrchestration;
   readonly orchestrate?: OrchestrateMode;
   readonly invocation?: AgentInvocation;
   readonly worktree?: AgentWorktree;
@@ -113,13 +138,13 @@ export function recordScopedTo(
  */
 export type SpawnJournalEntry =
   | {
-      readonly v: 1;
+      readonly v: typeof CURRENT_RECORD_VERSION;
       readonly kind: "spawn";
       readonly at: number;
       readonly record: SpawnRecord;
     }
   | {
-      readonly v: 1;
+      readonly v: typeof CURRENT_RECORD_VERSION;
       readonly kind: "forgotten";
       readonly spawnId: string;
       readonly at: number;
@@ -149,9 +174,7 @@ export function encodeSpawnRecord(spawn: AgentSpawn): SpawnRecord {
       ? {}
       : { taskSlug: spawn.display.taskSlug }),
     orchestration: copyOrchestration(spawn.display.orchestration),
-    ...(spawn.display.orchestrate === undefined
-      ? {}
-      : { orchestrate: spawn.display.orchestrate }),
+    orchestrate: spawn.display.orchestrate,
     ...(spawn.display.invocation === undefined
       ? {}
       : { invocation: { ...spawn.display.invocation } }),
@@ -161,7 +184,7 @@ export function encodeSpawnRecord(spawn: AgentSpawn): SpawnRecord {
   };
   const host = spawn.execution.host;
   return {
-    v: 1,
+    v: CURRENT_RECORD_VERSION,
     id: spawn.id,
     lifecycle: copyLifecycle(spawn.lifecycle),
     display,
@@ -187,25 +210,29 @@ export function encodeSpawnRecord(spawn: AgentSpawn): SpawnRecord {
 
 /** One orchestration template, copied: its cue map is the only nested object a record holds. */
 function copyOrchestration(
-  orchestration: OrchestratorConfig,
-): OrchestratorConfig {
+  orchestration: OrchestratorConfig | ManualOrchestration,
+): SpawnRecordOrchestration {
   return {
     name: orchestration.name,
     ...(orchestration.displayName === undefined
       ? {}
       : { displayName: orchestration.displayName }),
-    cues: {
-      spawned: orchestration.cues.spawned,
-      queued: orchestration.cues.queued,
-      settled: orchestration.cues.settled,
-    },
+    ...("cues" in orchestration
+      ? {
+          cues: {
+            spawned: orchestration.cues.spawned,
+            queued: orchestration.cues.queued,
+            settled: orchestration.cues.settled,
+          },
+        }
+      : {}),
     guidance: orchestration.guidance,
   };
 }
 
 /** The tombstone one drop leaves behind, so a reload does not resurrect the spawn. */
 export function encodeForget(spawnId: string, at: number): SpawnJournalEntry {
-  return { v: 1, kind: "forgotten", spawnId, at };
+  return { v: CURRENT_RECORD_VERSION, kind: "forgotten", spawnId, at };
 }
 
 /**
@@ -221,41 +248,71 @@ export function spawnFromRecord(
   ownership: OwnershipKind,
 ): AgentSpawn {
   const host = record.execution.host;
+  const orchestrate = record.display.orchestrate ?? DEFAULT_ORCHESTRATE_MODE;
+  const orchestration = record.display.orchestration;
+  const displayBase = {
+    type: record.display.type,
+    description: record.display.description,
+    ...(record.display.taskSlug === undefined
+      ? {}
+      : { taskSlug: record.display.taskSlug }),
+    ...(record.display.invocation === undefined
+      ? {}
+      : { invocation: record.display.invocation }),
+    ...(record.display.worktree === undefined
+      ? {}
+      : { worktree: record.display.worktree }),
+  };
+  const execution: AgentSpawn["execution"] = {
+    promise: Promise.resolve(""),
+    abortController: new AbortController(),
+    history: record.execution.history.map((run) => ({
+      ...run,
+      host: { ...run.host },
+    })),
+    ...(host === undefined ? {} : { host: { ...host } }),
+    ...(record.execution.harness === undefined
+      ? {}
+      : { harness: record.execution.harness }),
+    ...(record.execution.modelKey === undefined
+      ? {}
+      : { modelKey: record.execution.modelKey }),
+  };
+  // A restored run answers for its own mode. A manual record is restored to a
+  // template with no cue table, so a record that still names cues — written
+  // before the table was dropped — cannot hand it wording it can never use.
+  if (orchestrate === "manual") {
+    return {
+      id: record.id,
+      ownership,
+      lifecycle: record.lifecycle,
+      execution,
+      display: {
+        ...displayBase,
+        orchestrate,
+        orchestration: withoutCues(orchestration),
+      },
+    };
+  }
+  // A record is untrusted input, so a table it does not carry renders as no
+  // wording rather than refusing the whole record.
+  const cues = orchestration.cues;
   return {
     id: record.id,
     ownership,
     lifecycle: record.lifecycle,
+    execution,
     display: {
-      type: record.display.type,
-      description: record.display.description,
-      orchestration: record.display.orchestration,
-      ...(record.display.orchestrate === undefined
-        ? {}
-        : { orchestrate: record.display.orchestrate }),
-      ...(record.display.taskSlug === undefined
-        ? {}
-        : { taskSlug: record.display.taskSlug }),
-      ...(record.display.invocation === undefined
-        ? {}
-        : { invocation: record.display.invocation }),
-      ...(record.display.worktree === undefined
-        ? {}
-        : { worktree: record.display.worktree }),
-    },
-    execution: {
-      promise: Promise.resolve(""),
-      abortController: new AbortController(),
-      history: record.execution.history.map((run) => ({
-        ...run,
-        host: { ...run.host },
-      })),
-      ...(host === undefined ? {} : { host: { ...host } }),
-      ...(record.execution.harness === undefined
-        ? {}
-        : { harness: record.execution.harness }),
-      ...(record.execution.modelKey === undefined
-        ? {}
-        : { modelKey: record.execution.modelKey }),
+      ...displayBase,
+      orchestrate,
+      orchestration: {
+        ...withoutCues(orchestration),
+        cues: {
+          spawned: cues?.spawned ?? "",
+          queued: cues?.queued ?? "",
+          settled: cues?.settled ?? "",
+        },
+      },
     },
   };
 }
@@ -307,7 +364,17 @@ const StopSchema = z.object({ initiator: z.enum(["user", "agent"]) });
 const LifecycleSchema: z.ZodType<AgentLifecycleState> = z.union([
   z.object({ phase: z.literal("queued"), queuedAt: z.number() }),
   z.object({
-    phase: z.literal("spawned"),
+    phase: z.literal("running"),
+    startedAt: z.number(),
+    launch: LaunchSchema.optional(),
+  }),
+  z.object({
+    phase: z.literal("blocked"),
+    startedAt: z.number(),
+    launch: LaunchSchema.optional(),
+  }),
+  z.object({
+    phase: z.literal("stalled"),
     startedAt: z.number(),
     launch: LaunchSchema.optional(),
   }),
@@ -390,18 +457,18 @@ const InvocationSchema = z.object({
 const CuesSchema = z.object({
   spawned: z.string(),
   queued: z.string(),
-  settled: z.string(),
+  settled: z.string().optional(),
 });
 
 const OrchestrationSchema = z.object({
   name: z.string(),
   displayName: z.string().optional(),
-  cues: CuesSchema,
+  cues: CuesSchema.optional(),
   guidance: z.string(),
 });
 
 const RecordSchema: z.ZodType<SpawnRecord> = z.object({
-  v: z.literal(1),
+  v: z.literal(CURRENT_RECORD_VERSION),
   id: SpawnIdSchema,
   lifecycle: LifecycleSchema,
   display: z.object({
@@ -423,13 +490,13 @@ const RecordSchema: z.ZodType<SpawnRecord> = z.object({
 
 const JournalEntrySchema: z.ZodType<SpawnJournalEntry> = z.union([
   z.object({
-    v: z.literal(1),
+    v: z.literal(CURRENT_RECORD_VERSION),
     kind: z.literal("spawn"),
     at: z.number(),
     record: RecordSchema,
   }),
   z.object({
-    v: z.literal(1),
+    v: z.literal(CURRENT_RECORD_VERSION),
     kind: z.literal("forgotten"),
     spawnId: SpawnIdSchema,
     at: z.number(),
@@ -441,6 +508,6 @@ const JournalEntrySchema: z.ZodType<SpawnJournalEntry> = z.union([
  * different version, another extension's custom entry, or a corrupted line.
  */
 export function decodeJournalEntry(data: unknown): SpawnJournalEntry | null {
-  const parsed = JournalEntrySchema.safeParse(data);
+  const parsed = JournalEntrySchema.safeParse(migrateJournalEntry(data));
   return parsed.success ? parsed.data : null;
 }

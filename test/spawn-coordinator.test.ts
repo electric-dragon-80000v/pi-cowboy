@@ -10,6 +10,7 @@ import type { AgentManager } from "../src/agents/agent-manager.js";
 import { ACTIVE_AGENT_PHASES } from "../src/types.js";
 import { getPiInstance, getSessionCtx } from "../src/shell.js";
 import type { AgentSpawn } from "../src/types.js";
+import { recipientFor, type Recipient } from "../src/spawn/recipient.js";
 import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
 
 const { findTaskAttemptsMock, getPiInstanceMock, isExtensionEnabledMock } =
@@ -53,7 +54,7 @@ function registryFor(
       ),
     getSpawn: (agentId) => surface.getSpawn(agentId),
     findTaskAttempts: (taskSlug) => findTaskAttemptsMock(taskSlug),
-    queuePosition: () => 0,
+    queuePosition: () => null,
   });
 }
 
@@ -70,10 +71,11 @@ function spawnedSpawn(
       description: "some task",
       taskSlug,
       orchestration: TEST_ORCHESTRATION,
+      orchestrate: "auto",
       invocation: { runInBackground: background },
     },
     lifecycle: {
-      phase: "spawned",
+      phase: "running",
       startedAt: Date.now(),
     },
     execution: { promise: Promise.resolve(""), history: [] },
@@ -124,6 +126,18 @@ function managerFor(spawn: AgentSpawn): AgentManager {
 
 function liveAttempt(name: string): LiveAttempt {
   return { name };
+}
+
+/**
+ * The gate's answer for a fixture. No announcer takes a bare spawn, so a test
+ * that means to announce one says which run the parent is waiting for.
+ */
+function recipientOf(spawn: AgentSpawn): Recipient {
+  const recipient = recipientFor(spawn);
+  if (recipient === undefined) {
+    throw new Error(`${spawn.id} has nobody waiting for its news`);
+  }
+  return recipient;
 }
 
 describe("findTaskDedup", () => {
@@ -218,7 +232,7 @@ describe("SpawnCoordinator.spawn dedup (verify-only)", () => {
   it("spawns when no spawn or herdr attempt exists", async () => {
     const spawn = {
       id: "a1",
-      lifecycle: { phase: "spawned", startedAt: Date.now() },
+      lifecycle: { phase: "running", startedAt: Date.now() },
       execution: { promise: Promise.resolve(""), history: [] },
     } as unknown as AgentSpawn;
     const { manager, mocks } = makeManager(spawn);
@@ -242,7 +256,7 @@ describe("TaskAlreadyInFlightError", () => {
     expect(err.dedup).toEqual({ kind: "spawn", spawn });
     expect(err.dedup.kind).toBe("spawn");
     expect(err.message).toContain("already in flight as agent 01234567");
-    expect(err.message).toContain("state: spawned");
+    expect(err.message).toContain("state: running");
     expect(err.message).toContain("No second agent was spawned");
   });
 
@@ -288,7 +302,7 @@ describe("SpawnCoordinator completion nudges", () => {
       isExtensionEnabledMock.mockReturnValue(false);
       const spawn = spawnedSpawn("bg-off", "fix-login-flow");
       const coordinator = new SpawnCoordinator(managerFor(spawn));
-      coordinator.onAgentComplete(spawn);
+      coordinator.onAgentComplete(recipientOf(spawn));
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
       expect(sendMessage).not.toHaveBeenCalled();
     } finally {
@@ -303,7 +317,7 @@ describe("SpawnCoordinator completion nudges", () => {
       getPiInstanceMock.mockReturnValue({ sendMessage });
       const spawn = spawnedSpawn("bg1", "fix-login-flow");
       const coordinator = new SpawnCoordinator(managerFor(spawn));
-      coordinator.onAgentComplete(spawn);
+      coordinator.onAgentComplete(recipientOf(spawn));
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
       expect(sendMessage).toHaveBeenCalledTimes(1);
       expect(sendMessage).toHaveBeenCalledWith(
@@ -312,7 +326,7 @@ describe("SpawnCoordinator completion nudges", () => {
       );
 
       // Steered by the parent, then settled a second time: still news.
-      coordinator.onAgentComplete(spawn);
+      coordinator.onAgentComplete(recipientOf(spawn));
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
       expect(sendMessage).toHaveBeenCalledTimes(2);
     } finally {
@@ -329,7 +343,7 @@ describe("SpawnCoordinator completion nudges", () => {
       // coordinator, and the record is the only thing that says it is background.
       const spawn = spawnedSpawn("bg-restored", "fix-login-flow");
       const coordinator = new SpawnCoordinator(managerFor(spawn));
-      coordinator.onAgentComplete(spawn);
+      coordinator.onAgentComplete(recipientOf(spawn));
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
       expect(sendMessage).toHaveBeenCalledTimes(1);
     } finally {
@@ -384,7 +398,7 @@ describe("SpawnCoordinator completion nudges", () => {
       vi.mocked(getSessionCtx).mockReturnValue(parentSession(false));
       const spawn = spawnedSpawn("bg-busy", "fix-login-flow");
       const coordinator = new SpawnCoordinator(managerFor(spawn));
-      coordinator.onAgentComplete(spawn);
+      coordinator.onAgentComplete(recipientOf(spawn));
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
 
       expect(sendMessage).toHaveBeenCalledWith(
@@ -404,7 +418,7 @@ describe("SpawnCoordinator completion nudges", () => {
       const spawn = stoppedSpawn("stopped-by-agent", "fix-login-flow", "agent");
       const coordinator = new SpawnCoordinator(managerFor(spawn));
       // The agentic case: the orchestrator learns the run is no longer in flight.
-      coordinator.onAgentComplete(spawn);
+      coordinator.onAgentComplete(recipientOf(spawn));
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
       expect(sendMessage).toHaveBeenCalledTimes(1);
     } finally {
@@ -420,7 +434,7 @@ describe("SpawnCoordinator completion nudges", () => {
       const spawn = stoppedSpawn("stopped-by-user", "fix-login-flow", "user");
       const coordinator = new SpawnCoordinator(managerFor(spawn));
       // The user stopped it deliberately; the orchestrator need not be woken.
-      coordinator.onAgentComplete(spawn);
+      coordinator.onAgentComplete(recipientOf(spawn));
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
       expect(sendMessage).not.toHaveBeenCalled();
     } finally {
@@ -435,7 +449,7 @@ describe("SpawnCoordinator completion nudges", () => {
       getPiInstanceMock.mockReturnValue({ sendMessage });
       const spawn = spawnedSpawn("bg3", "fix-login-flow");
       const coordinator = new SpawnCoordinator(managerFor(spawn));
-      coordinator.onAgentFollowUp(spawn, "the agent kept going");
+      coordinator.onAgentFollowUp(recipientOf(spawn), "the agent kept going");
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
 
       expect(sendMessage).toHaveBeenCalledTimes(1);
@@ -458,9 +472,9 @@ describe("SpawnCoordinator completion nudges", () => {
       getPiInstanceMock.mockReturnValue({ sendMessage });
       const spawn = spawnedSpawn("bg4", "fix-login-flow");
       const coordinator = new SpawnCoordinator(managerFor(spawn));
-      coordinator.onAgentComplete(spawn);
-      coordinator.onAgentFollowUp(spawn, "first draft");
-      coordinator.onAgentFollowUp(spawn, "second draft");
+      coordinator.onAgentComplete(recipientOf(spawn));
+      coordinator.onAgentFollowUp(recipientOf(spawn), "first draft");
+      coordinator.onAgentFollowUp(recipientOf(spawn), "second draft");
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
 
       // The settlement and the report are two messages; the report is the latest.
@@ -471,19 +485,12 @@ describe("SpawnCoordinator completion nudges", () => {
     }
   });
 
-  it("never reports a later report for a foreground agent", async () => {
-    vi.useFakeTimers();
-    try {
-      const sendMessage = vi.fn();
-      getPiInstanceMock.mockReturnValue({ sendMessage });
-      const spawn = spawnedSpawn("fg2", "fix-login-flow", false);
-      const coordinator = new SpawnCoordinator(managerFor(spawn));
-      coordinator.onAgentFollowUp(spawn, "nobody is waiting for this");
-      vi.advanceTimersByTime(NUDGE_WINDOW_MS);
-      expect(sendMessage).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+  it("has nobody waiting for a foreground run's settlement or later report", () => {
+    // The parent is blocked in the call that started the run and reads the
+    // ending as that call's return, so neither is news to deliver.
+    expect(
+      recipientFor(spawnedSpawn("fg2", "fix-login-flow", false)),
+    ).toBeUndefined();
   });
 
   it("delivers a later report even after cleanup dropped the settlement's nudge", async () => {
@@ -497,7 +504,7 @@ describe("SpawnCoordinator completion nudges", () => {
       // that survives its cleanup keeps reporting, and each report is added as
       // news on the same window.
       coordinator.dropNudge(spawn.id);
-      coordinator.onAgentFollowUp(spawn, "the run kept going");
+      coordinator.onAgentFollowUp(recipientOf(spawn), "the run kept going");
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
 
       expect(sendMessage).toHaveBeenCalledTimes(1);
@@ -517,13 +524,13 @@ describe("SpawnCoordinator completion nudges", () => {
       const spawn = spawnedSpawn("bg2", "fix-login-flow");
       const coordinator = new SpawnCoordinator(managerFor(spawn));
       // Cleanup starts inside the batch window: the settlement is already reported.
-      coordinator.onAgentComplete(spawn);
+      coordinator.onAgentComplete(recipientOf(spawn));
       coordinator.dropNudge(spawn.id);
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
       expect(sendMessage).not.toHaveBeenCalled();
 
       // A later settlement of the same id is news again.
-      coordinator.onAgentComplete(spawn);
+      coordinator.onAgentComplete(recipientOf(spawn));
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
       expect(sendMessage).toHaveBeenCalledTimes(1);
     } finally {
@@ -539,31 +546,16 @@ describe("SpawnCoordinator completion nudges", () => {
       const spawn = spawnedSpawn("bg6", "fix-login-flow");
       const coordinator = new SpawnCoordinator(managerFor(spawn));
       // The report lands inside the batch window, then cleanup starts.
-      coordinator.onAgentFollowUp(spawn, "too late");
+      coordinator.onAgentFollowUp(recipientOf(spawn), "too late");
       coordinator.dropNudge(spawn.id);
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
       expect(sendMessage).not.toHaveBeenCalled();
 
       // A report that arrives after the drop is queued afresh.
-      coordinator.onAgentFollowUp(spawn, "still here");
+      coordinator.onAgentFollowUp(recipientOf(spawn), "still here");
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
       expect(sendMessage).toHaveBeenCalledTimes(1);
       expect(sendMessage.mock.calls[0]![0].content).toContain("still here");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("never nudges for a foreground spawn's settlement", async () => {
-    vi.useFakeTimers();
-    try {
-      const sendMessage = vi.fn();
-      getPiInstanceMock.mockReturnValue({ sendMessage });
-      const spawn = spawnedSpawn("fg1", "fix-login-flow", false);
-      const coordinator = new SpawnCoordinator(managerFor(spawn));
-      coordinator.onAgentComplete(spawn);
-      vi.advanceTimersByTime(NUDGE_WINDOW_MS);
-      expect(sendMessage).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
@@ -663,5 +655,234 @@ describe("SpawnCoordinator spawn announcement", () => {
     await new SpawnCoordinator(managerFor(spawn)).spawn(ctx, intent(true));
 
     expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("SpawnCoordinator stall notices", () => {
+  const NUDGE_WINDOW_MS = 200;
+
+  /** The same spawn, recorded as stalled, with a template that defines the stalled cue. */
+  function withStalledCue(spawn: AgentSpawn): AgentSpawn {
+    spawn.display.orchestration = {
+      ...TEST_ORCHESTRATION,
+      cues: {
+        ...TEST_ORCHESTRATION.cues,
+        stalled:
+          "{{task}} silent for {{silent_for}} in {{multiplexer_id}}\n\nAgent ID: {{agent_id}}",
+      },
+    };
+    setPhase(spawn, "stalled");
+    return spawn;
+  }
+
+  /** The phase the store now holds for a run after a sweep committed it. */
+  function setPhase(spawn: AgentSpawn, phase: "running" | "stalled"): void {
+    (spawn.lifecycle as { phase: string }).phase = phase;
+  }
+
+  /**
+   * The fake pi the stall path reads: the notice it sends, the tool list the
+   * registration checks, and the registration itself.
+   */
+  function stallPi(registered = false) {
+    return {
+      sendMessage: vi.fn(),
+      getAllTools: vi.fn(() => (registered ? [{ name: "cowboy_status" }] : [])),
+      registerTool: vi.fn(),
+    };
+  }
+
+  /** A manager over several spawns: each one is findable by id, as the store serves them. */
+  function managerForAll(spawns: readonly AgentSpawn[]): AgentManager {
+    const byId = new Map(spawns.map((spawn) => [spawn.id, spawn]));
+    const surface = {
+      listAgents: vi.fn(() => []),
+      spawn: vi.fn(),
+      getSpawn: vi.fn((id: string) => byId.get(id)),
+    };
+    return {
+      ...surface,
+      getRegistry: () => registryFor(surface),
+    } as unknown as AgentManager;
+  }
+
+  beforeEach(() => {
+    findTaskAttemptsMock.mockReset().mockResolvedValue([]);
+    getPiInstanceMock.mockReset();
+    isExtensionEnabledMock.mockReset().mockReturnValue(true);
+  });
+
+  it("stays silent when the run's template defines no stalled cue", async () => {
+    vi.useFakeTimers();
+    try {
+      const pi = stallPi();
+      const sendMessage = pi.sendMessage;
+      getPiInstanceMock.mockReturnValue(pi);
+      // The code `default` template has no stalled cue: the run is visible as
+      // stalled in status, and its parent is told nothing.
+      const spawn = spawnedSpawn("quiet", "fix-login-flow");
+      setPhase(spawn, "stalled");
+      const coordinator = new SpawnCoordinator(managerFor(spawn));
+
+      coordinator.onPhaseObserved(recipientOf(spawn), "stalled");
+      vi.advanceTimersByTime(NUDGE_WINDOW_MS);
+
+      expect(sendMessage).not.toHaveBeenCalled();
+      // No notice means nothing names cowboy_status, so nothing registers it.
+      expect(pi.registerTool).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("announces a stall, and the next one once the run works again", async () => {
+    vi.useFakeTimers();
+    try {
+      const pi = stallPi();
+      const sendMessage = pi.sendMessage;
+      getPiInstanceMock.mockReturnValue(pi);
+      const spawn = withStalledCue(spawnedSpawn("bg-stall", "fix-login-flow"));
+      const coordinator = new SpawnCoordinator(managerFor(spawn));
+
+      coordinator.onPhaseObserved(recipientOf(spawn), "stalled");
+      vi.advanceTimersByTime(NUDGE_WINDOW_MS);
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(sendMessage.mock.calls[0]![0].content).toContain(
+        "fix-login-flow silent for 1 minute",
+      );
+      expect(sendMessage.mock.calls[0]![0].content).toContain(
+        "Agent ID: bg-stall",
+      );
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ customType: "subagent-result" }),
+        { deliverAs: "followUp", triggerTurn: true },
+      );
+
+      // Worked, then quiet again: the next stall is a new episode.
+      setPhase(spawn, "running");
+      coordinator.onPhaseObserved(recipientOf(spawn), "running");
+      setPhase(spawn, "stalled");
+      coordinator.onPhaseObserved(recipientOf(spawn), "stalled");
+      vi.advanceTimersByTime(NUDGE_WINDOW_MS);
+      expect(sendMessage).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops the notice for a stall that ended before the window closed", async () => {
+    vi.useFakeTimers();
+    try {
+      const pi = stallPi();
+      const sendMessage = pi.sendMessage;
+      getPiInstanceMock.mockReturnValue(pi);
+      const spawn = withStalledCue(
+        spawnedSpawn("bg-resumed", "fix-login-flow"),
+      );
+      const coordinator = new SpawnCoordinator(managerFor(spawn));
+
+      coordinator.onPhaseObserved(recipientOf(spawn), "stalled");
+      setPhase(spawn, "running");
+      coordinator.onPhaseObserved(recipientOf(spawn), "running");
+      vi.advanceTimersByTime(NUDGE_WINDOW_MS);
+
+      expect(sendMessage).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("nudges once for each run that stalled in the same window", async () => {
+    vi.useFakeTimers();
+    try {
+      const pi = stallPi();
+      const sendMessage = pi.sendMessage;
+      getPiInstanceMock.mockReturnValue(pi);
+      const first = withStalledCue(spawnedSpawn("stall-1", "fix-login-flow"));
+      const second = withStalledCue(spawnedSpawn("stall-2", "add-tests"));
+      const coordinator = new SpawnCoordinator(managerForAll([first, second]));
+
+      coordinator.onPhaseObserved(recipientOf(first), "stalled");
+      coordinator.onPhaseObserved(recipientOf(second), "stalled");
+      vi.advanceTimersByTime(NUDGE_WINDOW_MS);
+
+      expect(sendMessage).toHaveBeenCalledTimes(2);
+      expect(sendMessage.mock.calls[0]![0].content).toContain(
+        `[Cowboy agent "general-purpose" stall-1 stalled]`,
+      );
+      expect(sendMessage.mock.calls[0]![0].content).toContain(
+        "Agent ID: stall-1",
+      );
+      expect(sendMessage.mock.calls[1]![0].content).toContain(
+        "Agent ID: stall-2",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("has nobody waiting on a manual run's stall, so its stall is never announced", () => {
+    // The parent asked for the report only when it asks: nothing the run does in
+    // between is news, a stall included.
+    const spawn = withStalledCue(
+      spawnedSpawn("manual-stall", "fix-login-flow"),
+    );
+    spawn.display.orchestrate = "manual";
+
+    expect(recipientFor(spawn)).toBeUndefined();
+  });
+
+  it("drops a queued stall notice when cleanup takes over", async () => {
+    vi.useFakeTimers();
+    try {
+      const pi = stallPi();
+      const sendMessage = pi.sendMessage;
+      getPiInstanceMock.mockReturnValue(pi);
+      const spawn = withStalledCue(
+        spawnedSpawn("bg-dropped", "fix-login-flow"),
+      );
+      const coordinator = new SpawnCoordinator(managerFor(spawn));
+
+      coordinator.onPhaseObserved(recipientOf(spawn), "stalled");
+      coordinator.dropNudge(spawn.id);
+      vi.advanceTimersByTime(NUDGE_WINDOW_MS);
+
+      expect(sendMessage).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("registers cowboy_status once, before the notice that names it", async () => {
+    vi.useFakeTimers();
+    try {
+      const pi = stallPi();
+      getPiInstanceMock.mockReturnValue(pi);
+      const spawn = withStalledCue(spawnedSpawn("bg-status", "fix-login-flow"));
+      const coordinator = new SpawnCoordinator(managerFor(spawn));
+
+      coordinator.onPhaseObserved(recipientOf(spawn), "stalled");
+      vi.advanceTimersByTime(NUDGE_WINDOW_MS);
+
+      expect(pi.registerTool).toHaveBeenCalledTimes(1);
+      expect(pi.registerTool.mock.calls[0]![0]).toMatchObject({
+        name: "cowboy_status",
+      });
+      expect(pi.sendMessage).toHaveBeenCalledTimes(1);
+
+      // Worked, then quiet again: the tool is in the session already, so the
+      // second notice is all that is left to do.
+      pi.getAllTools.mockReturnValue([{ name: "cowboy_status" }]);
+      setPhase(spawn, "running");
+      coordinator.onPhaseObserved(recipientOf(spawn), "running");
+      setPhase(spawn, "stalled");
+      coordinator.onPhaseObserved(recipientOf(spawn), "stalled");
+      vi.advanceTimersByTime(NUDGE_WINDOW_MS);
+
+      expect(pi.registerTool).toHaveBeenCalledTimes(1);
+      expect(pi.sendMessage).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

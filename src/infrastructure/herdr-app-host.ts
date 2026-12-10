@@ -204,7 +204,9 @@ function owns(terminal: HcTerminal, ref: AgentHostRef): boolean {
 /**
  * A live terminal's agent state, or undefined when no agent runs there. The
  * root shell back in the foreground is an agent that has exited; a program
- * that reports no status is running but unreadable.
+ * that reports no status is running but unreadable. A program's `error` is
+ * passed on as the status it reported: it is a failed turn, not an unreadable
+ * pane, and hc reported it.
  */
 function observationOf(terminal: HcTerminal): HostObservation | undefined {
   if (terminal.state === "finished") return undefined;
@@ -214,8 +216,8 @@ function observationOf(terminal: HcTerminal): HostObservation | undefined {
     case "working":
     case "blocked":
     case "done":
-      return { state: terminal.status };
     case "error":
+      return { state: terminal.status };
     case null:
       return { state: "unknown" };
   }
@@ -1191,14 +1193,13 @@ function createHcPane(core: HcRuntimeCore): HcPane {
         );
       await terminals.keys(paneId, textToKeys(paneId, text));
     },
-    // The terminal-focus report, in its own write. `esc` alone is the report;
-    // naming `[` and `shift+i` after it types those two glyphs into the
-    // composer instead of completing a sequence. The report belongs to the
-    // multiplexer and stays apart from the message, so the focus transition
-    // cannot discard it. This never focuses the human's desktop — that is
-    // `view.focus`.
+    // The terminal-focus report. On herdr-app the terminal emulator
+    // (xterm.js) emits the focus report (\u001b[I) when its terminal is
+    // focused, so triggering desktop focus is what actually reports focus to
+    // the process. This stays apart from the message so the focus transition
+    // cannot discard it.
     focusPane: async (paneId) => {
-      await terminals.keys(paneId, ["esc"]);
+      await core.app.focusAgent(paneId);
     },
     // The program a write would reach: the terminal's foreground, or nothing
     // while the shell that started it is in front. `submit` re-checks the id as

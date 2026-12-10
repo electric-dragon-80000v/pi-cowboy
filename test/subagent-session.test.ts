@@ -50,7 +50,7 @@ import type {
   HarnessRegistry,
   RegisteredHarness,
 } from "../src/agents/harness/harness-registry.js";
-import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
+import { TEST_REQUEST } from "./helpers/orchestration.js";
 import { TEST_PANE, TEST_PLACEMENTS } from "./helpers/pane-control.js";
 
 /** A paired model selection for the given "provider/modelId" concurrency key. */
@@ -368,7 +368,7 @@ function makeSession(options: HarnessOptions = {}) {
         description: "test run",
         spawnId: options.id ?? "session-1",
         harness: "pi",
-        orchestration: TEST_ORCHESTRATION,
+        orchestration: TEST_REQUEST,
         worktree: options.worktree,
         hostRef: options.hostRef,
         ...options.options,
@@ -531,7 +531,7 @@ describe("SubagentSession", () => {
           description: "test run",
           spawnId: "sess-test-1",
           harness: "pi",
-          orchestration: TEST_ORCHESTRATION,
+          orchestration: TEST_REQUEST,
         },
       },
       Promise.resolve(""),
@@ -866,7 +866,7 @@ describe("SubagentSession report-only launch", () => {
       await vi.advanceTimersByTimeAsync(2_000);
     }
     expect(run.session.isActive()).toBe(true);
-    expect(run.session.spawn.lifecycle).toMatchObject({ phase: "spawned" });
+    expect(run.session.spawn.lifecycle).toMatchObject({ phase: "running" });
     expect(fake.stopCalls).toEqual([]);
 
     report.deliverable = "final report";
@@ -1147,7 +1147,7 @@ describe("SubagentSession worktree retention capture", () => {
           description: "test run",
           spawnId: "sess-test-2",
           harness: "pi",
-          orchestration: TEST_ORCHESTRATION,
+          orchestration: TEST_REQUEST,
           worktree: {
             kind: "owned",
             path: WORKTREE_PATH,
@@ -1277,7 +1277,7 @@ describe("SubagentSession routing and projection", () => {
     // Steering before the launch reaches hostAt: the run is on its way up and
     // its pane does not exist yet, so nothing was cleaned up.
     harness.session.start();
-    expect(harness.session.spawn.lifecycle.phase).toBe("spawned");
+    expect(harness.session.spawn.lifecycle.phase).toBe("running");
 
     await expect(harness.session.steer("too early")).resolves.toEqual({
       kind: "refused",
@@ -1377,7 +1377,7 @@ describe("SubagentSession routing and projection", () => {
     // Disposal is not the run's stop: the run stays spawned.
     await expect(harness.session.promise).resolves.toBe("");
     expect(harness.session.spawn.lifecycle).toMatchObject({
-      phase: "spawned",
+      phase: "running",
     });
     expect(fake.stopCalls).toEqual([]);
   });
@@ -1461,7 +1461,7 @@ describe("SubagentSession settleForDispose abandons the supervisor", () => {
     expect(fs.existsSync(path.join(resultDir, "prompt.md"))).toBe(true);
     await expect(harness.session.promise).resolves.toBe("");
     expect(harness.session.spawn.lifecycle).toMatchObject({
-      phase: "spawned",
+      phase: "running",
     });
   });
 });
@@ -1555,7 +1555,7 @@ describe("SubagentSession revive on steer", () => {
     // Revived: active again, outcome dropped.
     expect(run.session.isActive()).toBe(true);
     expect(run.session.spawn.lifecycle).toMatchObject({
-      phase: "spawned",
+      phase: "running",
       startedAt: expect.any(Number),
       // The revive resumes the settled turn's own launch.
       launch: expect.objectContaining({ resultFile: expect.any(String) }),
@@ -1666,7 +1666,7 @@ describe("SubagentSession revive on steer", () => {
 
     // Stale reason must not survive: the revived run is live again, where no
     // retention reason exists to be stale.
-    expect(run.session.spawn.lifecycle.phase).toBe("spawned");
+    expect(run.session.spawn.lifecycle.phase).toBe("running");
   });
 
   it("recreates the result directory so the revived run settles on its NEW report", async () => {
@@ -1868,14 +1868,14 @@ describe("SubagentSession steer inside the settle pass", () => {
     });
     expect(run.session.isActive()).toBe(true);
     expect(run.session.spawn.lifecycle).toMatchObject({
-      phase: "spawned",
+      phase: "running",
       startedAt: expect.any(Number),
       // The revive resumes the settled turn's own launch.
       launch: expect.objectContaining({ resultFile: expect.any(String) }),
     });
     expect(run.session.isSettled()).toBe(false);
     // The revived run's first turn settled nothing, so it holds no retention reason.
-    expect(run.session.spawn.lifecycle.phase).toBe("spawned");
+    expect(run.session.spawn.lifecycle.phase).toBe("running");
 
     // Hold the revived run open so the first pass tail lands alone.
     run.setObserveState("working");
@@ -1884,8 +1884,8 @@ describe("SubagentSession steer inside the settle pass", () => {
 
     // The first pass published nothing onto the revived run...
     expect(run.session.isActive()).toBe(true);
-    expect(run.session.spawn.lifecycle.phase).toBe("spawned");
-    expect(run.session.spawn.lifecycle.phase).toBe("spawned");
+    expect(run.session.spawn.lifecycle.phase).toBe("running");
+    expect(run.session.spawn.lifecycle.phase).toBe("running");
     // ...while its once-only effects still happened exactly once.
     expect(run.releasedSlots).toEqual(["session-1"]);
     expect(settledRuns).toEqual([run.session.spawn]);
@@ -2018,7 +2018,7 @@ describe("handover", () => {
 
     await expect(run.session.handover({ harness: "pi" })).resolves.toEqual({
       kind: "faulted",
-      fault: { kind: "agent-not-settled", status: "spawned" },
+      fault: { kind: "agent-not-settled", status: "running" },
     });
     expect(fake.stopCalls).toEqual([]);
     expect(fake.startCalls).toHaveLength(1);

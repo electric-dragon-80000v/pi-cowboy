@@ -6,18 +6,25 @@
  * this is the test that says so.
  */
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   queuedCueContext,
   settledCueContext,
   spawnCueContext,
+  stalledCueContext,
 } from "../src/templates/orchestrators/context.js";
 import {
+  cueDefined,
   renderCue,
   validateCueTemplate,
   validateOrchestratorCues,
 } from "../src/templates/orchestrators/cues.js";
 import { DEFAULT_ORCHESTRATORS } from "../src/templates/orchestrators/default-orchestrators.js";
+import {
+  parseOrchestratorFile,
+  templateConfig,
+} from "../src/templates/orchestrators/orchestrator-discovery.js";
 
 const CUES = DEFAULT_ORCHESTRATORS.default.cues;
 
@@ -364,5 +371,109 @@ describe("per-cue context types", () => {
   it("refuses a context from another cue at compile time", () => {
     // @ts-expect-error — settled-only facts cannot render through the spawned cue.
     expect(() => renderCue(CUES, "spawned", { result: "r" })).not.toThrow();
+  });
+});
+
+/* ── The stalled cue ────────────────────────────────────────────────────── */
+
+describe("stalled cue", () => {
+  const stallContext = (silentForMs: number) =>
+    stalledCueContext({
+      agentId: AGENT_ID,
+      task: "fix-login-flow",
+      silentForMs,
+      multiplexerId: "herdr",
+    });
+
+  it("is absent from the code default, so a stall is never announced", () => {
+    expect(cueDefined(CUES, "stalled")).toBe(false);
+    expect(renderCue(CUES, "stalled", stallContext(60_000))).toBe("");
+  });
+
+  it("renders the run, its task, its silence and its multiplexer", () => {
+    const cues = {
+      ...CUES,
+      stalled:
+        "{{task}} silent for {{silent_for}} in {{multiplexer_id}} ({{agent_id}})",
+    };
+    expect(renderCue(cues, "stalled", stallContext(60_000))).toBe(
+      "fix-login-flow silent for 1 minute in herdr (abcd1234-dead-beef)",
+    );
+  });
+
+  it("reads the stall threshold as minutes when it divides evenly, seconds otherwise", () => {
+    const label = (silentForMs: number) => stallContext(silentForMs).silent_for;
+
+    expect(label(1_000)).toBe("1 second");
+    expect(label(60_000)).toBe("1 minute");
+    expect(label(120_000)).toBe("2 minutes");
+    expect(label(90_000)).toBe("90 seconds");
+  });
+
+  it("accepts only its own variables", () => {
+    expect(
+      validateCueTemplate(
+        "stalled",
+        "{{agent_id}} {{task}} {{silent_for}} {{multiplexer_id}}",
+      ),
+    ).toEqual({ ok: true });
+    expect(validateCueTemplate("stalled", "{{result}}").ok).toBe(false);
+    expect(validateCueTemplate("stalled", "{{has_worktree}}").ok).toBe(false);
+  });
+});
+
+describe("the shipped stall-notice template", () => {
+  const template = parseOrchestratorFile(
+    readFileSync(
+      new URL(
+        "../orchestrators/stall-detecting-orchestrator.toml",
+        import.meta.url,
+      ),
+      "utf-8",
+    ),
+  );
+  const config = templateConfig({
+    ...template,
+    name: "Stall detecting orchestrator",
+  });
+
+  it("defines the stalled cue and nothing else", () => {
+    expect(Object.keys(template.cues ?? {})).toEqual(["stalled"]);
+  });
+
+  it("inherits every other cue from the code default", () => {
+    expect(config.cues.spawned).toBe(
+      DEFAULT_ORCHESTRATORS.default.cues.spawned,
+    );
+    expect(config.cues.queued).toBe(DEFAULT_ORCHESTRATORS.default.cues.queued);
+    expect(config.cues.settled).toBe(
+      DEFAULT_ORCHESTRATORS.default.cues.settled,
+    );
+  });
+
+  it("names the status tool and the multiplexer's skill, then leaves the action to the instructions", () => {
+    const rendered = renderCue(
+      config.cues,
+      "stalled",
+      stalledCueContext({
+        agentId: AGENT_ID,
+        task: "fix-login-flow",
+        silentForMs: 60_000,
+        multiplexerId: "herdr",
+      }),
+    );
+
+    expect(rendered).toContain("fix-login-flow has been silent for 1 minute");
+    expect(rendered).not.toContain("pane is still open");
+    expect(rendered).toContain("Check it with cowboy_status");
+    expect(rendered).toContain("If the herdr skill is installed");
+    expect(rendered).toContain(
+      "tell the user it is not installed and that having it would help here",
+    );
+    expect(rendered).toContain(
+      "Act on the agent based on the instructions you've been given",
+    );
+    expect(rendered).not.toContain("Never re-delegate");
+    expect(rendered).toContain(`Agent ID: ${AGENT_ID}`);
   });
 });

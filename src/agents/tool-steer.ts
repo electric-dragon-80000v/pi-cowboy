@@ -1,7 +1,7 @@
 /**
  * tool-steer.ts — steer_cowboy_agent tool implementation.
  *
- * Delivers one message to every id in `agent_ids` (a spawned agent queues it
+ * Delivers one message to every id in `agent_ids` (a running agent queues it
  * before its next model call; a settled one is revived for another
  * completion). Delivery is fire-and-forget; refusals are reported, never
  * thrown — a throw inside one item is caught and reported as that item's
@@ -10,9 +10,10 @@
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { COWBOY_TOOLS, CONSTRAINED_SAMPLING } from "../cowboy-tools.js";
-import { getManager, getRuntime } from "../shell.js";
+import { getManager, getRuntimeOrNull } from "../shell.js";
 import {
   isListedOwnership,
+  isLivePhase,
   lifecycleStatus,
   ownerLabel,
   ownershipOf,
@@ -32,7 +33,7 @@ export const steerAgentTool = {
   name: COWBOY_TOOLS.steerAgent,
   label: COWBOY_TOOLS.steerAgent,
   description:
-    "Send one message to one or more agents in one call: pass every id in `agent_ids` and the single `message` delivered to each. Each id is handled independently in input order — delivered, or refused with its reason — and one id's refusal never blocks the rest. A repeated id in `agent_ids` is rejected before anything is delivered — pass each id once. A spawned agent receives the message before its next model call; a SETTLED one is REVIVED — spawned again, given the message, and it sends you another completion message when it settles again. That second result arrives only as that completion message: the spawn's result promise closed with the first turn and never opens again. Delivery is fire-and-forget: nothing here waits for an agent to act on it, so do not poll for a reply. The message is entered into the agent's pi session, so it can also be a bash command: `!command` runs the command and sends its output to the agent's context; `!!command` runs it without adding the output to the agent's context. A QUEUED agent cannot be steered — it has no pane yet; wait for a concurrency slot first. An agent whose pane is gone (cleaned up) cannot be steered either, and neither can an agent being TORN DOWN (wait for its report) or handed over (wait for the handover to finish). Every refusal states its reason and what to do about it.",
+    "Send one message to one or more agents in one call: pass every id in `agent_ids` and the single `message` delivered to each. Each id is handled independently in input order — delivered, or refused with its reason — and one id's refusal never blocks the rest. A repeated id in `agent_ids` is rejected before anything is delivered — pass each id once. A running agent receives the message before its next model call; a SETTLED one is REVIVED — spawned again, given the message, and it sends you another completion message when it settles again. That second result arrives only as that completion message: the spawn's result promise closed with the first turn and never opens again. Delivery is fire-and-forget: nothing here waits for an agent to act on it, so do not poll for a reply. The message is entered into the agent's pi session, so it can also be a bash command: `!command` runs the command and sends its output to the agent's context; `!!command` runs it without adding the output to the agent's context. A QUEUED agent cannot be steered — it has no pane yet; wait for a concurrency slot first. An agent whose pane is gone (cleaned up) cannot be steered either, and neither can an agent being TORN DOWN (wait for its report) or handed over (wait for the handover to finish). Every refusal states its reason and what to do about it.",
   parameters: SteerBatchSchema,
   execute: executeSteerAgentTool,
   constrainedSampling: CONSTRAINED_SAMPLING,
@@ -102,7 +103,7 @@ export async function executeSteerAgentTool(
       // Another plane minted this record: the pane its id names is not one this
       // session can deliver to.
       if (!isListedOwnership(ownershipOf(spawn))) {
-        const reason = `it belongs to ${ownerLabel(spawn, getRuntime()?.multiplexer) ?? "another multiplexer"}, so this session cannot reach its pane`;
+        const reason = `it belongs to ${ownerLabel(spawn, getRuntimeOrNull()?.multiplexer) ?? "another multiplexer"}, so this session cannot reach its pane`;
         return {
           outcome: { kind: "refused", agentId, reason },
           text: `Agent ${agentId} was not steered: ${reason}.`,
@@ -140,16 +141,16 @@ export async function executeSteerAgentTool(
         };
       }
       // Read the lifecycle after delivery: a revive re-projects the spawn to
-      // `spawned`, so revival is what the arrival status was not and what
+      // `running`, so revival is what the arrival status was not and what
       // delivery left behind.
       const revived =
-        status !== "spawned" && spawn.lifecycle.phase === "spawned";
+        status !== "running" && spawn.lifecycle.phase === "running";
       return {
         outcome: { kind: "delivered", agentId },
         text: revived
-          ? `Agent ${agentId} had settled (${status}) — revived: the message was delivered to its pane and the agent is spawned again. Merge nothing yet; a new completion message will arrive when it settles again.`
-          : status === "spawned"
-            ? `Message delivered to spawned agent ${agentId}. Delivery is fire-and-forget — the agent picks it up on its next turn; its next completion message will report the result.`
+          ? `Agent ${agentId} had settled (${status}) — revived: the message was delivered to its pane and the agent is running again. Merge nothing yet; a new completion message will arrive when it settles again.`
+          : isLivePhase(spawn.lifecycle.phase)
+            ? `Message delivered to ${status} agent ${agentId}. Delivery is fire-and-forget — the agent picks it up on its next turn; its next completion message will report the result.`
             : `Agent ${agentId} was delivered to (${status}), but it was not revived — it has no process left to act on the message.`,
       };
     },

@@ -10,7 +10,7 @@ import { delegationSeverity } from "../src/agents/tool-execution.js";
 
 describe("delegationSeverity", () => {
   it("reads a background spawn as the success it reports", () => {
-    expect(delegationSeverity({ agents: [{ status: "spawned" }] })).toBe(
+    expect(delegationSeverity({ agents: [{ status: "running" }] })).toBe(
       "success",
     );
   });

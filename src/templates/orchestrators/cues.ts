@@ -26,18 +26,33 @@ const UNESCAPED = "&";
 /** Token types carrying a variable name (sections resolve one too). */
 const NAME_BEARING_TYPES = new Set<string>(["name", UNESCAPED, "#", "^"]);
 
-/** Render one event's cue against that event's context. Absent facts render as nothing, never "null". */
-export function renderCue<E extends CueEvent>(
-  cues: CueTemplates,
-  event: E,
-  context: CueContextFor[E],
-): string {
-  return Mustache.render(cues[event], context, undefined, {
+/** One template rendered with its facts as written. */
+function renderTemplate(template: string, context: object): string {
+  return Mustache.render(template, context, undefined, {
     // Cue text is plain TUI text, not HTML, and mustache calls this hook with
     // whatever the template interpolated — an arbitrary value by design.
     // oxlint-disable-next-line typescript/no-base-to-string -- the interpolated value is arbitrary
     escape: (value: unknown) => (value == null ? "" : String(value)),
   });
+}
+
+/**
+ * Render one cue against that event's context. Absent facts render as nothing,
+ * never "null", and a cue the template does not carry renders as nothing too —
+ * `cueDefined` is the question a caller asks before announcing at all.
+ */
+export function renderCue<E extends CueEvent>(
+  cues: Partial<CueTemplates>,
+  event: E,
+  context: CueContextFor[E],
+): string {
+  const template = cues[event];
+  return template === undefined ? "" : renderTemplate(template, context);
+}
+
+/** Whether the template carries this cue at all; only `stalled` may be absent. */
+export function cueDefined(cues: CueTemplates, event: CueEvent): boolean {
+  return cues[event] !== undefined;
 }
 
 function spanChildren(span: TemplateSpan): Mustache.TemplateSpans | undefined {

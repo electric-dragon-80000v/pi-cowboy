@@ -240,10 +240,10 @@ describe("renderHandoverOutcome", () => {
     expect(
       renderHandoverOutcome(ID, {
         kind: "faulted",
-        fault: { kind: "agent-not-settled", status: "spawned" },
+        fault: { kind: "agent-not-settled", status: "running" },
       }),
     ).toContain(
-      `Agent ${ID} is still spawned — stop it with stop_cowboy_agent`,
+      `Agent ${ID} is still running — stop it with stop_cowboy_agent`,
     );
   });
 
@@ -272,7 +272,7 @@ describe("renderHandoverOutcome", () => {
   it("names the agent in every fault, exactly once", () => {
     const faults: Record<HandoverFault["kind"], HandoverFault> = {
       "agent-unknown": { kind: "agent-unknown" },
-      "agent-not-settled": { kind: "agent-not-settled", status: "spawned" },
+      "agent-not-settled": { kind: "agent-not-settled", status: "running" },
       "harness-cannot-export-session": {
         kind: "harness-cannot-export-session",
         harness: "pi",

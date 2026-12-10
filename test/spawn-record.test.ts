@@ -6,7 +6,13 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { ownerLabel, type AgentSpawn } from "../src/types.js";
+import {
+  ownerLabel,
+  withoutCues,
+  type AgentSpawn,
+  type AutoRun,
+  type ManualRun,
+} from "../src/types.js";
 import {
   decodeJournalEntry,
   encodeForget,
@@ -14,7 +20,21 @@ import {
   recordScopedTo,
   spawnFromRecord,
 } from "../src/agents/spawn-record.js";
+import { CURRENT_RECORD_VERSION } from "../src/agents/spawn-record-migration.js";
 import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
+
+/** The same run asked not to report: its template keeps everything but the cues. */
+function manualSpawn(): ManualRun {
+  const base = fullSpawn();
+  return {
+    ...base,
+    display: {
+      ...base.display,
+      orchestrate: "manual",
+      orchestration: withoutCues(base.display.orchestration),
+    },
+  };
+}
 
 const HOST = {
   multiplexer: "herdr",
@@ -26,7 +46,7 @@ const HOST = {
 } as const;
 
 /** A spawn carrying every optional field a record can hold. */
-function fullSpawn(): AgentSpawn {
+function fullSpawn(): AutoRun {
   return {
     id: "01234567",
     lifecycle: {
@@ -43,7 +63,7 @@ function fullSpawn(): AgentSpawn {
       description: "fix the login flow",
       taskSlug: "fix-login-flow",
       orchestration: TEST_ORCHESTRATION,
-      orchestrate: "manual",
+      orchestrate: "auto",
       invocation: {
         modelName: "sonnet",
         thinkingLevel: "high",
@@ -81,7 +101,7 @@ describe("encodeSpawnRecord", () => {
   it("carries the whole spawn except the three fields a process owns", () => {
     const record = encodeSpawnRecord(fullSpawn());
 
-    expect(record.v).toBe(1);
+    expect(record.v).toBe(CURRENT_RECORD_VERSION);
 
     expect(record.id).toBe("01234567");
     expect(record.lifecycle).toMatchObject({
@@ -110,6 +130,7 @@ describe("encodeSpawnRecord", () => {
         type: "general-purpose",
         description: "d",
         orchestration: TEST_ORCHESTRATION,
+        orchestrate: "auto",
       },
       execution: {
         promise: Promise.resolve(""),
@@ -163,6 +184,7 @@ describe("recordScopedTo", () => {
         type: "general-purpose",
         description: "d",
         orchestration: TEST_ORCHESTRATION,
+        orchestrate: "auto",
       },
       execution: {
         promise: Promise.resolve(""),
@@ -227,6 +249,19 @@ describe("spawnFromRecord", () => {
     expect(restored.execution.history).toEqual(original.execution.history);
   });
 
+  it("carries no wording a manual run will never use", () => {
+    const record = encodeSpawnRecord(manualSpawn());
+
+    expect(record.display.orchestration.cues).toBeUndefined();
+    const restored = spawnFromRecord(record, "owned");
+    expect(restored.display.orchestrate).toBe("manual");
+    // @ts-expect-error — a manual run carries no cue table to read.
+    expect(restored.display.orchestration.cues).toBeUndefined();
+    expect(restored.display.orchestration.guidance).toBe(
+      TEST_ORCHESTRATION.guidance,
+    );
+  });
+
   it("mints the three fields that cannot travel", () => {
     const restored = spawnFromRecord(encodeSpawnRecord(fullSpawn()), "owned");
 
@@ -259,33 +294,66 @@ describe("spawnFromRecord", () => {
 describe("decodeJournalEntry", () => {
   it("reads back what it wrote", () => {
     const record = encodeSpawnRecord(fullSpawn());
-    const entry = { v: 1, kind: "spawn", at: 1, record } as const;
+    const entry = { v: 2, kind: "spawn", at: 1, record } as const;
 
     expect(decodeJournalEntry(JSON.parse(JSON.stringify(entry)))).toEqual(
       entry,
     );
     expect(decodeJournalEntry(encodeForget("01234567", 9))).toEqual({
-      v: 1,
+      v: 2,
       kind: "forgotten",
       spawnId: "01234567",
       at: 9,
     });
   });
 
+  it("reads back a stalled run's record", () => {
+    const spawn = fullSpawn();
+    spawn.lifecycle = { phase: "stalled", startedAt: 7 };
+    const entry = {
+      v: CURRENT_RECORD_VERSION,
+      kind: "spawn",
+      at: 1,
+      record: encodeSpawnRecord(spawn),
+    } as const;
+
+    expect(decodeJournalEntry(JSON.parse(JSON.stringify(entry)))).toEqual(
+      entry,
+    );
+  });
+
+  it("brings a v1 record up to the current version", () => {
+    const record = JSON.parse(
+      JSON.stringify(encodeSpawnRecord(fullSpawn())),
+    ) as Record<string, unknown>;
+    record.v = 1;
+    record.lifecycle = { phase: "spawned", startedAt: 7 };
+
+    expect(
+      decodeJournalEntry({ v: 1, kind: "spawn", at: 1, record }),
+    ).toMatchObject({
+      v: CURRENT_RECORD_VERSION,
+      record: {
+        v: CURRENT_RECORD_VERSION,
+        lifecycle: { phase: "running", startedAt: 7 },
+      },
+    });
+  });
+
   it.each([
     ["a non-object", "nope"],
     ["null", null],
-    ["an unknown version", { v: 2, kind: "forgotten", spawnId: "a", at: 1 }],
-    ["an unknown kind", { v: 1, kind: "nonsense" }],
-    ["a spawn without a record", { v: 1, kind: "spawn" }],
-    ["a tombstone without an id", { v: 1, kind: "forgotten", at: 1 }],
+    ["an unknown version", { v: 3, kind: "forgotten", spawnId: "a", at: 1 }],
+    ["an unknown kind", { v: 2, kind: "nonsense" }],
+    ["a spawn without a record", { v: 2, kind: "spawn" }],
+    ["a tombstone without an id", { v: 2, kind: "forgotten", at: 1 }],
     [
       "a lifecycle with an unknown phase",
       {
-        v: 1,
+        v: 2,
         kind: "spawn",
         record: {
-          v: 1,
+          v: 2,
           writtenAt: 1,
           id: "a",
           lifecycle: { phase: "exploded" },
@@ -313,7 +381,7 @@ describe("a record from a hand-edited file", () => {
   }
 
   function entry(record: unknown): unknown {
-    return { v: 1, kind: "spawn", at: 1, record };
+    return { v: 2, kind: "spawn", at: 1, record };
   }
 
   it("is refused when its id is not one this extension mints", () => {
@@ -380,7 +448,7 @@ describe("a record states what the spawn was when it was taken", () => {
     // The record still describes the moment it was taken.
     expect(record.lifecycle).toMatchObject({ phase: "settled" });
     expect(record.display.orchestration.name).not.toBe("mutated");
-    expect(record.display.orchestration.cues.spawned).not.toBe("mutated");
+    expect(record.display.orchestration.cues?.spawned).not.toBe("mutated");
     expect(record.display.invocation?.modelName).not.toBe("mutated");
     expect(record.display.worktree?.branch).not.toBe("mutated");
   });

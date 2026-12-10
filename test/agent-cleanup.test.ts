@@ -68,7 +68,7 @@ import {
   DEFAULT_WORKTREE_PREFIX,
   slugifyWorktreeType,
 } from "../src/spawn/worktree-policy.js";
-import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
+import { TEST_REQUEST } from "./helpers/orchestration.js";
 import { TEST_PANE, TEST_PLACEMENTS } from "./helpers/pane-control.js";
 import { builtinTransport } from "./helpers/transport.js";
 
@@ -175,7 +175,7 @@ function spawn(overrides: Partial<AgentSpawn> = {}): AgentSpawn {
       worktree: { kind: "owned", path: WT_PATH, branch: BRANCH },
     },
     lifecycle: {
-      phase: "spawned",
+      phase: "running",
       startedAt: FIXED_STARTED_AT,
       launch: { resultFile: "/tmp/x/result.md" },
     },
@@ -614,7 +614,7 @@ describe("recoveryGate", () => {
     });
   });
 
-  it.each(["idle", "done", "blocked", "unknown"] as const)(
+  it.each(["idle", "done", "blocked", "error", "unknown"] as const)(
     "allows a pane reporting %s",
     (state) => {
       expect(recoveryGate({ state })).toEqual({
@@ -986,7 +986,7 @@ describe("cleanup — a shared workspace", () => {
 /** Only ended runs own a verdict: live ones are refused untouched (no probe, stop, removal, or drop). */
 describe("cleanup — the recorded settlement gate", () => {
   it.each([
-    ["spawned", spawn],
+    ["running", spawn],
     ["queued", queued],
   ] as const)("refuses a %s spawn without touching it", async (phase, make) => {
     const spawns = new Map<string, AgentSpawn>([[ID, make()]]);
@@ -1031,10 +1031,10 @@ describe("cleanup — the recorded settlement gate", () => {
       source: "tracked",
       outcome: {
         kind: "refused",
-        reason: { kind: "agent-active", phase: "spawned" },
+        reason: { kind: "agent-active", phase: "running" },
         forceable: false,
       },
-      settlement: { kind: "recorded", phase: "spawned" },
+      settlement: { kind: "recorded", phase: "running" },
       panes: [{ kind: "open", paneId: "w1:p1" }],
       worktree: { kind: "none" },
       branch: { kind: "not-applicable" },
@@ -1056,9 +1056,9 @@ describe("cleanup — the recorded settlement gate", () => {
     ).resolves.toMatchObject({
       outcome: {
         kind: "refused",
-        reason: { kind: "agent-active", phase: "spawned" },
+        reason: { kind: "agent-active", phase: "running" },
       },
-      settlement: { kind: "recorded", phase: "spawned" },
+      settlement: { kind: "recorded", phase: "running" },
       worktree: { kind: "kept", path: WT_PATH },
     });
   });
@@ -2104,7 +2104,7 @@ function registerSpawn(manager: AgentManager, spawn: AgentSpawn): void {
         spawnId: "tscleanup",
         description: "teardown adapter fixture",
         harness: "pi",
-        orchestration: TEST_ORCHESTRATION,
+        orchestration: TEST_REQUEST,
       },
     },
     deps: {

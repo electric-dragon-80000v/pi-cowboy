@@ -264,8 +264,26 @@ describe("HerdrAgents registry reads", () => {
     const records = await agentsFor(pi).listAgentRecords();
     expect(records).toMatchObject([
       { name: "solo", state: "done", paneId: "p7" },
-      // Herdr reported no status for this record; it still reads, as unknown.
-      { name: "quiet", state: "unknown", paneId: "p8" },
+      // Herdr reported no status for this record; it still reads, as unparseable.
+      { name: "quiet", state: "unparseable", paneId: "p8" },
+    ]);
+  });
+
+  it("reads a failed turn as error and an unrecognised word as unparseable", async () => {
+    const pi = mockPi(() =>
+      ok([
+        { name: "failed", agent_status: "error", pane_id: "p1" },
+        { name: "odd", agent_status: "went-sideways", pane_id: "p2" },
+      ]),
+    );
+
+    const records = await agentsFor(pi).listAgentRecords();
+
+    expect(records).toMatchObject([
+      { name: "failed", state: "error", paneId: "p1" },
+      // A word this client has no answer for is a state it cannot read, and the
+      // record must not claim herdr said `unknown`.
+      { name: "odd", state: "unparseable", paneId: "p2" },
     ]);
   });
 

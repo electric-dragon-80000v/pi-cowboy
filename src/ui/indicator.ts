@@ -27,7 +27,7 @@ import {
   type TUI,
 } from "@earendil-works/pi-tui";
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
-import { TERMINAL_AGENT_PHASES } from "../types.js";
+import { LIVE_AGENT_PHASES, TERMINAL_AGENT_PHASES } from "../types.js";
 import {
   getAgentSpawns,
   getEventBus,
@@ -364,9 +364,12 @@ function drawnRows(pasture: Pasture, grass: BackgroundColor): string[] {
   return pasture.map((row) => grass(row.map(cellText).join("")));
 }
 
-/** Only actively executing agents graze: a queued agent has no cow in the pasture yet. */
+/**
+ * Only launched agents graze: a queued agent has no cow in the pasture yet, and
+ * a stalled one is still in the herd.
+ */
 function liveAgentCount(): number {
-  return getAgentSpawns().list(["spawned"]).length;
+  return getAgentSpawns().list(LIVE_AGENT_PHASES).length;
 }
 
 /**

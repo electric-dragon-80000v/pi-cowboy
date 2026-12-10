@@ -37,7 +37,7 @@ function hint(overrides: Partial<AgentSpawn> = {}): AgentSpawn {
       taskSlug: "fix-login",
       worktree: { kind: "owned", path: WT_PATH, branch: BRANCH },
     },
-    lifecycle: { phase: "spawned", startedAt: 1 },
+    lifecycle: { phase: "running", startedAt: 1 },
     execution: {
       history: [],
       host: {

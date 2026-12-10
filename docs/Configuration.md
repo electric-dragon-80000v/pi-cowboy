@@ -163,6 +163,28 @@ The maximum fraction of a handover session's complete native records that may be
 
 Every complete native entry is a handover record: readable entries that do not enter the transcript still count in the ratio's denominator, while only unparseable entries count as loss. An incomplete trailing write is not a complete entry and does not count. A handover that remains within the limit reports one loss summary with warning severity. Project configuration files cannot set this key, and no menu row carries it.
 
+### `agent.watchdogInterval`
+
+How often, in seconds, `pi-cowboy` polls the multiplexer to keep live agents' phases up to date. Accepts numbers from `0.1` (100 ms) to `86400` (1 day) at up to millisecond precision, or `"off"` to disable polling completely. Omitting the key uses the `5`-second default rather than turning the watchdog off.
+
+Because polling cadence depends on the machine and multiplexer, project configuration files cannot set this key. You can change it from the `Watchdog polling period` row in [`/cowboy` > `Settings`](Menu.md), where submitting a blank value turns polling off and any change re-arms the timer right away.
+
+Each sweep checks the entire fleet in a single multiplexer read. When no active agent has a pane, no timer runs; as soon as a run starts, the timer arms immediately. Runs are only watched once their process is active (pane setup time never counts as silence), and unreadable panes leave the current phase untouched. Based on the pane state, a sweep sets one of three live phases:
+
+- `running`: the agent is actively working, has an undelivered report waiting, or has been quiet for less than the stall threshold.
+- `blocked`: the agent is waiting on user input (such as a permission prompt or dialog), applied immediately.
+- `stalled`: the pane has been quiet for at least the stall threshold with no undelivered report. Stalled agents stay live, keeping their task and checkout, and are never stopped or restarted automatically.
+
+The stall threshold defaults to 60 seconds and is configured by [`agent.stallThreshold`](#agentstallthreshold). It resets whenever a sweep sees an agent working or blocked, so long turns and time spent waiting on prompts do not eat into the window afterward. Already-delivered reports from earlier turns do not extend it either. On reload, live agents restore in their last recorded phase until the next sweep checks their panes, and runs already marked `stalled` stay stalled if still quiet rather than receiving a fresh threshold.
+
+### `agent.stallThreshold`
+
+How long, in seconds, a live agent may look quiet with no undelivered report before its phase reads `stalled`. Accepts numbers from `5` to `86400` (1 day) at up to millisecond precision. Omitting the key uses the `60`-second default.
+
+The floor keeps the window observable: a threshold far below the polling period would report a stall for a run a sweep has barely looked at. The threshold is measured from the last sweep that saw the agent working or blocked, never from launch, so a run that works for a long time and then stops gets the same protection as one that has not started yet.
+
+Like the polling period, this key is machine-local: project configuration files cannot set it. You can change it from the `Stall threshold` row in [`/cowboy` > `Settings`](Menu.md), where a blank value is refused.
+
 ### `agent.disableDefaultAgents`
 
 When `true`, `pi-cowboy` skips its built-in agent types and loads only `.toml` files from the user, shared, and project directories listed in [Agent Templates](Agent%20Templates.md). Changes to this key take effect on the next session.

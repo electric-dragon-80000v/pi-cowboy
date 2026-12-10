@@ -35,7 +35,7 @@ import {
   SpawnIdExhaustedError,
 } from "../src/spawn/spawn-id.js";
 import { nextSpawnId } from "./helpers/spawn-ids.js";
-import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
+import { TEST_REQUEST } from "./helpers/orchestration.js";
 import { TEST_PANE, TEST_PLACEMENTS } from "./helpers/pane-control.js";
 import { builtinTransport, noMultiplexer } from "./helpers/transport.js";
 
@@ -167,7 +167,7 @@ const SETTLED: AgentLifecycleState = {
   completedAt: 1_700_000_010_000,
 };
 const SPAWNED: AgentLifecycleState = {
-  phase: "spawned",
+  phase: "running",
   startedAt: 1_700_000_000_000,
 };
 const QUEUED: AgentLifecycleState = {
@@ -257,7 +257,7 @@ async function spawnAndSettle(options: HarnessOptions = {}): Promise<Harness> {
       spawnId: options.id ?? nextSpawnId(),
       description: "do it",
       modelChoice: testSelection(),
-      orchestration: TEST_ORCHESTRATION,
+      orchestration: TEST_REQUEST,
       ...(options.worktree
         ? {
             worktree: { kind: "owned", path: WT_PATH, branch: BRANCH },
@@ -307,7 +307,7 @@ function spawnQueued(): Harness {
       spawnId: nextSpawnId(),
       description: "do it",
       modelChoice: testSelection(),
-      orchestration: TEST_ORCHESTRATION,
+      orchestration: TEST_REQUEST,
     },
   );
   const spawn = manager.getSpawn(id)!;
@@ -462,6 +462,45 @@ describe("AgentSpawnStore", () => {
     // Its id is still taken: a mint never hands out one the store already holds.
     const candidates = ["agent-2", "agent-3"];
     expect(store.mint(() => candidates.shift()!)).toBe("agent-3");
+  });
+});
+
+/* ── The change seam ──────────────────────────────────────────────────── */
+
+describe("AgentSpawnStore change listeners", () => {
+  it("notifies on add, save and drop", () => {
+    const store = new AgentSpawnStore();
+    const moves: string[] = [];
+    store.onChange(() => moves.push("move"));
+    const spawn = storeSpawn("agent-1", SPAWNED);
+
+    store.add(spawn);
+    store.save(spawn);
+    store.drop(spawn.id);
+
+    expect(moves).toHaveLength(3);
+  });
+
+  it("stays quiet for a save the store does not hold", () => {
+    const store = new AgentSpawnStore();
+    const moves: string[] = [];
+    store.onChange(() => moves.push("move"));
+
+    store.save(storeSpawn("agent-1", SPAWNED));
+
+    expect(moves).toEqual([]);
+  });
+
+  it("stops notifying once the listener is unbound", () => {
+    const store = new AgentSpawnStore();
+    const moves: string[] = [];
+    const unbind = store.onChange(() => moves.push("move"));
+
+    store.add(storeSpawn("agent-1", SPAWNED));
+    unbind();
+    store.drop("agent-1");
+
+    expect(moves).toHaveLength(1);
   });
 });
 
@@ -751,6 +790,7 @@ describe("spawn retention through the manager", () => {
         spawnId: nextSpawnId(),
         description: "do it",
         modelChoice: testSelection(),
+        orchestration: TEST_REQUEST,
       } as never),
     ).toThrow("start boom");
 
@@ -780,7 +820,7 @@ describe("spawn retention through the manager", () => {
         spawnId: "dup00001",
         description: "do it",
         modelChoice: testSelection(),
-        orchestration: TEST_ORCHESTRATION,
+        orchestration: TEST_REQUEST,
       }),
     ).toThrow(SpawnIdCollisionError);
     expect(release).toHaveBeenCalledWith("dup00001");

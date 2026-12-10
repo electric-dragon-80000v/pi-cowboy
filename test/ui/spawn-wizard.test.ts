@@ -14,6 +14,7 @@ import type { HarnessModelOptions } from "../../src/agents/harness/harness-regis
 import { registerOrchestrators } from "../../src/templates/orchestrators/orchestrator-types.js";
 import { DEFAULT_ORCHESTRATORS } from "../../src/templates/orchestrators/default-orchestrators.js";
 import type { OrchestratorConfig } from "../../src/templates/orchestrators/types.js";
+import { withoutCues, type SpawnOrchestration } from "../../src/types.js";
 import {
   SPAWN_ID_ALPHABET,
   SPAWN_ID_LENGTH,
@@ -374,7 +375,7 @@ describe("Spawn wizard — spawn", () => {
       prompt: "Do the thing",
       description: "Do the thing",
       runInBackground: true,
-      orchestrate: "auto",
+      orchestration: { mode: "auto" },
     });
     // Parent-cwd run: no worktree coordinates ride along.
     expect(call.args.worktree).toBeUndefined();
@@ -413,7 +414,10 @@ describe("Spawn wizard — spawn", () => {
     expect(spawnCalls).toHaveLength(1);
     // The whole template rides on the spawn; the child's launch plan renders
     // its guidance section from this field.
-    expect(spawnCalls[0]!.args.orchestration).toEqual(configured);
+    expect(spawnCalls[0]!.args.orchestration).toEqual({
+      mode: "auto",
+      template: configured,
+    });
   });
 
   it("derives the description from the prompt when the row is left empty", async () => {
@@ -537,7 +541,14 @@ describe("Spawn wizard — spawn", () => {
     await spawnWith(session, { prompt: "Do the thing" });
 
     expect(spawnCalls).toHaveLength(1);
-    expect(spawnCalls[0]!.args.orchestrate).toBe("manual");
+    const orchestration = spawnCalls[0]!.args
+      .orchestration as SpawnOrchestration;
+    expect(orchestration).toEqual({
+      mode: "manual",
+      template: withoutCues(DEFAULT_ORCHESTRATORS.default),
+    });
+    // @ts-expect-error — a manual request carries no cue table.
+    expect(orchestration.template.cues).toBeUndefined();
   });
 
   it("passes what the option rows were edited to", async () => {

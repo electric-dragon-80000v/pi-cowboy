@@ -4,9 +4,8 @@
  *
  * - `executeAgentTool`: the cowboy_agent handler. Each call dispatches one or
  *   more spawns through the batch runner in `src/agents/protocol.ts`;
- *   single-item runs with `run_in_background: false` block until the agent
- *   settles and return its inline result, every other shape returns a
- *   background acknowledgement.
+ *   every run is non-blocking: the call returns immediately with one agent id
+ *   per item, and each result is delivered as a message when the agent settles.
  * - `executeStopAgentTool`: the stop_cowboy_agent handler.
  * - `toolCallListener`: injects the configured model/thinking level per item.
  */
@@ -33,7 +32,7 @@ import {
 import {
   getHarnessRegistry,
   getManager,
-  getRuntime,
+  getRuntimeOrNull,
   getStore,
 } from "../shell.js";
 import { getAgentConfig } from "../templates/agents/agent-types.js";
@@ -201,7 +200,7 @@ export async function executeStopAgentTool(
         return {
           kind: "refused",
           agentId,
-          reason: `it belongs to ${ownerLabel(spawn, getRuntime()?.multiplexer) ?? "another multiplexer"}, so this session cannot reach its pane.`,
+          reason: `it belongs to ${ownerLabel(spawn, getRuntimeOrNull()?.multiplexer) ?? "another multiplexer"}, so this session cannot reach its pane.`,
         };
       }
 

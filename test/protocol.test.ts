@@ -61,7 +61,7 @@ function spawn(
   return {
     id: AGENT_ID,
     lifecycle: overrides.lifecycle ?? {
-      phase: "spawned",
+      phase: "running",
       startedAt: 1_700_000_000_000,
     },
     display: {
@@ -283,7 +283,6 @@ describe("DelegationProtocol.parse", () => {
       {
         prompt: "do the thing\nmore detail",
         task_name: "fix login",
-        run_in_background: false,
       },
       ctx(),
       "tool-1",
@@ -294,7 +293,7 @@ describe("DelegationProtocol.parse", () => {
       description: "do the thing",
       agentType: "general-purpose",
       resolvedType: "general-purpose",
-      isBackground: false,
+      isBackground: true,
     });
     expect(protocol.intent.modelChoice).toBeUndefined();
     expect(protocol.intent.orchestrator.name).toBe("default");
@@ -515,40 +514,6 @@ describe("runDelegationBatch", () => {
       ui: { notify: () => {} },
     } as unknown as ExtensionContext;
   }
-
-  it("rejects run_in_background: false with more than one agent, before any side effect", async () => {
-    await expect(
-      runDelegationBatch(
-        {
-          agents: [
-            { prompt: "a", task_name: "task a" },
-            { prompt: "b", task_name: "task b" },
-          ],
-          run_in_background: false,
-        },
-        {} as ExtensionContext,
-        "",
-        undefined,
-      ),
-    ).rejects.toThrow(/exactly one agent/);
-  });
-
-  it("does not fire the cross-field guard for a single-item foreground call", async () => {
-    // The cross-field guard is the only check that fires synchronously
-    // before any side effect — and it must NOT fire here. Any throw from
-    // `runDelegationBatch` beyond the guard (e.g. parse-time model probe)
-    // is not under test in this assertion.
-    const promise = runDelegationBatch(
-      {
-        agents: [{ prompt: "x", task_name: "fix login" }],
-        run_in_background: false,
-      },
-      {} as ExtensionContext,
-      "",
-      undefined,
-    );
-    await expect(promise).rejects.not.toThrow(/exactly one agent/);
-  });
 
   it("refuses the whole batch on an unknown agent type before any item runs", async () => {
     await expect(

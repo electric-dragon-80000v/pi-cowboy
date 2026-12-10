@@ -32,7 +32,7 @@ function poolConfig(
 class Spawns {
   readonly pools: ConcurrencyPools;
   private n = 0;
-  private phases = new Map<string, "spawned" | "queued">();
+  private phases = new Map<string, "running" | "queued">();
 
   constructor(overrides: Partial<ConcurrencyConfig> = {}) {
     this.pools = new ConcurrencyPools(poolConfig(overrides));
@@ -49,7 +49,7 @@ class Spawns {
       return id;
     }
     this.pools.reserve(id, admission.reservation);
-    this.phases.set(id, "spawned");
+    this.phases.set(id, "running");
     return id;
   }
 
@@ -57,12 +57,12 @@ class Spawns {
   spawnFor(
     key: string | undefined,
     harness: HarnessId = "pi",
-  ): "spawned" | "queued" {
+  ): "running" | "queued" {
     const id = this.spawn({ harness, modelKey: key });
     return this.phases.get(id)!;
   }
 
-  phase(id: string): "spawned" | "queued" | undefined {
+  phase(id: string): "running" | "queued" | undefined {
     return this.phases.get(id);
   }
 
@@ -80,7 +80,7 @@ class Spawns {
     // A session that ended without a release refuses its own start.
     if (this.phases.get(id) !== "queued") return false;
     this.pools.reserve(id, reservation);
-    this.phases.set(id, "spawned");
+    this.phases.set(id, "running");
     return true;
   }
 }
@@ -107,11 +107,11 @@ describe("ConcurrencyPools — release and draining", () => {
     expect(spawns.phase(a3)).toBe("queued");
 
     spawns.settle(a1);
-    expect(spawns.phase(a2)).toBe("spawned");
+    expect(spawns.phase(a2)).toBe("running");
     expect(spawns.phase(a3)).toBe("queued");
 
     spawns.settle(a2);
-    expect(spawns.phase(a3)).toBe("spawned");
+    expect(spawns.phase(a3)).toBe("running");
   });
 
   it("is idempotent for a spawn with no slot (queued-stop leftovers)", () => {
@@ -120,7 +120,7 @@ describe("ConcurrencyPools — release and draining", () => {
     const a2 = spawns.spawn({ harness: "pi", modelKey: undefined });
     spawns.pools.cancelQueued(a2);
     expect(() => spawns.pools.release(a2)).not.toThrow();
-    expect(spawns.phase(a1)).toBe("spawned");
+    expect(spawns.phase(a1)).toBe("running");
   });
 
   it("drops a queue entry whose session can no longer start", () => {
@@ -134,7 +134,7 @@ describe("ConcurrencyPools — release and draining", () => {
     spawns.settle(a1);
 
     // a2 is gone from the queue, so a4's position counts only a3 ahead of it.
-    expect(spawns.phase(a3)).toBe("spawned");
+    expect(spawns.phase(a3)).toBe("running");
     const a4 = spawns.spawn({ harness: "pi", modelKey: undefined });
     expect(spawns.phase(a4)).toBe("queued");
     expect(spawns.pools.queuePosition(a4)).toBe(1);
@@ -144,7 +144,7 @@ describe("ConcurrencyPools — release and draining", () => {
     const spawns = new Spawns({ default: 1 });
     const a1 = spawns.spawn({ harness: "pi", modelKey: undefined });
     spawns.settle(a1);
-    expect(spawns.spawnFor(undefined)).toBe("spawned");
+    expect(spawns.spawnFor(undefined)).toBe("running");
   });
 
   it("expanded limits drain the queue via setConcurrency", () => {
@@ -153,7 +153,7 @@ describe("ConcurrencyPools — release and draining", () => {
     const a2 = spawns.spawn({ harness: "pi", modelKey: undefined });
     expect(spawns.phase(a2)).toBe("queued");
     spawns.setConcurrency({ default: 2 });
-    expect(spawns.phase(a2)).toBe("spawned");
+    expect(spawns.phase(a2)).toBe("running");
   });
 
   it("reports a queued spawn's FIFO position", () => {
@@ -163,7 +163,7 @@ describe("ConcurrencyPools — release and draining", () => {
     const a3 = spawns.spawn({ harness: "pi", modelKey: undefined });
     expect(spawns.pools.queuePosition(a2)).toBe(1);
     expect(spawns.pools.queuePosition(a3)).toBe(2);
-    expect(spawns.pools.queuePosition("missing")).toBe(0);
+    expect(spawns.pools.queuePosition("missing")).toBeNull();
   });
 });
 
@@ -186,7 +186,7 @@ describe("ConcurrencyPools — reacquisition", () => {
 
     // Releasing the revived run lets the queued spawn in.
     spawns.settle(a1);
-    expect(spawns.phase(a2)).toBe("spawned");
+    expect(spawns.phase(a2)).toBe("running");
   });
 
   it("charges the qualified pools a revive returns to", () => {
@@ -215,7 +215,7 @@ describe("ConcurrencyPools — levels", () => {
       spawns.spawnFor(undefined),
     );
     expect(phases.slice(0, DEFAULT_CONCURRENCY_LIMIT)).toEqual(
-      Array(DEFAULT_CONCURRENCY_LIMIT).fill("spawned"),
+      Array(DEFAULT_CONCURRENCY_LIMIT).fill("running"),
     );
     expect(phases.at(-1)).toBe("queued");
   });
@@ -271,10 +271,10 @@ describe("ConcurrencyPools — levels", () => {
       default: 4,
       models: { "acme/fast": 1, "opencode:acme/fast": 4 },
     });
-    expect(spawns.spawnFor("acme/fast", "pi")).toBe("spawned");
+    expect(spawns.spawnFor("acme/fast", "pi")).toBe("running");
     expect(spawns.spawnFor("acme/fast", "pi")).toBe("queued");
     // The opencode pool for the same model is independent of pi's.
-    expect(spawns.spawnFor("acme/fast", "opencode")).toBe("spawned");
+    expect(spawns.spawnFor("acme/fast", "opencode")).toBe("running");
   });
 
   it("queues when the harness pool is full even though model and global have room", () => {
@@ -283,7 +283,7 @@ describe("ConcurrencyPools — levels", () => {
       harnesses: { opencode: 1 },
       models: { "opencode:acme/fast": 4 },
     });
-    expect(spawns.spawnFor("acme/fast", "opencode")).toBe("spawned");
+    expect(spawns.spawnFor("acme/fast", "opencode")).toBe("running");
     expect(spawns.spawnFor("acme/slow", "opencode")).toBe("queued");
   });
 
@@ -294,12 +294,12 @@ describe("ConcurrencyPools — levels", () => {
     });
     const a1 = spawns.spawn({ harness: "opencode", modelKey: undefined });
     const a2 = spawns.spawn({ harness: "opencode", modelKey: undefined });
-    expect(spawns.phase(a1)).toBe("spawned");
+    expect(spawns.phase(a1)).toBe("running");
     expect(spawns.phase(a2)).toBe("queued");
 
     // The queue entry carried its harness, so the drain re-checks opencode's pool.
     spawns.settle(a1);
-    expect(spawns.phase(a2)).toBe("spawned");
+    expect(spawns.phase(a2)).toBe("running");
   });
 
   it("queues when the model pool is full even though provider and global have room", () => {
@@ -308,28 +308,28 @@ describe("ConcurrencyPools — levels", () => {
       providers: { acme: 4 },
       models: { "acme/fast": 1 },
     });
-    expect(spawns.spawnFor("acme/fast")).toBe("spawned");
+    expect(spawns.spawnFor("acme/fast")).toBe("running");
     expect(spawns.spawnFor("acme/fast")).toBe("queued");
     // A different model of the same provider is a different model pool.
-    expect(spawns.spawnFor("acme/slow")).toBe("spawned");
+    expect(spawns.spawnFor("acme/slow")).toBe("running");
   });
 
   it("queues when the provider pool is full even though model and global have room", () => {
     const spawns = new Spawns({ default: 4, providers: { acme: 1 } });
-    expect(spawns.spawnFor("acme/first")).toBe("spawned");
+    expect(spawns.spawnFor("acme/first")).toBe("running");
     expect(spawns.spawnFor("acme/second")).toBe("queued");
-    expect(spawns.spawnFor("other/first")).toBe("spawned");
+    expect(spawns.spawnFor("other/first")).toBe("running");
   });
 
   it("counts every config-free model against the one global pool", () => {
     const spawns = new Spawns({ default: 1 });
-    expect(spawns.spawnFor("acme/first")).toBe("spawned");
+    expect(spawns.spawnFor("acme/first")).toBe("running");
     expect(spawns.spawnFor("acme/second")).toBe("queued");
   });
 
   it("counts a spawn with no model selection against the global pool", () => {
     const spawns = new Spawns({ default: 1 });
-    expect(spawns.spawnFor(undefined)).toBe("spawned");
+    expect(spawns.spawnFor(undefined)).toBe("running");
     expect(spawns.spawnFor(undefined)).toBe("queued");
   });
 
@@ -338,15 +338,15 @@ describe("ConcurrencyPools — levels", () => {
       default: 1,
       models: { "acme/first": 4, "acme/second": 4 },
     });
-    expect(spawns.spawnFor("acme/first")).toBe("spawned");
+    expect(spawns.spawnFor("acme/first")).toBe("running");
     expect(spawns.spawnFor("acme/second")).toBe("queued");
   });
 
   it("keeps the running count when a limit is raised", () => {
     const spawns = new Spawns({ default: 2 });
     expect([spawns.spawnFor(undefined), spawns.spawnFor(undefined)]).toEqual([
-      "spawned",
-      "spawned",
+      "running",
+      "running",
     ]);
     const a3 = spawns.spawn({ harness: "pi", modelKey: undefined });
     expect(spawns.phase(a3)).toBe("queued");
@@ -354,21 +354,21 @@ describe("ConcurrencyPools — levels", () => {
     spawns.setConcurrency({ default: 3 });
 
     // Two spawns were running and one queued: the raise has room for exactly the queued one.
-    expect(spawns.phase(a3)).toBe("spawned");
+    expect(spawns.phase(a3)).toBe("running");
     const a4 = spawns.spawn({ harness: "pi", modelKey: undefined });
     expect(spawns.phase(a4)).toBe("queued");
 
     spawns.settle("a1");
-    expect(spawns.phase(a4)).toBe("spawned");
+    expect(spawns.phase(a4)).toBe("running");
   });
 
   it("clamps a limit below one to one", () => {
     const global = new Spawns({ default: 0 });
-    expect(global.spawnFor(undefined)).toBe("spawned");
+    expect(global.spawnFor(undefined)).toBe("running");
     expect(global.spawnFor(undefined)).toBe("queued");
 
     const provider = new Spawns({ default: 4, providers: { acme: 0 } });
-    expect(provider.spawnFor("acme/first")).toBe("spawned");
+    expect(provider.spawnFor("acme/first")).toBe("running");
     expect(provider.spawnFor("acme/second")).toBe("queued");
   });
 
@@ -377,12 +377,12 @@ describe("ConcurrencyPools — levels", () => {
       default: 4,
       models: { "acme/fast": 1 },
     });
-    expect(spawns.spawnFor("acme/fast")).toBe("spawned");
+    expect(spawns.spawnFor("acme/fast")).toBe("running");
     const a2 = spawns.spawn({ harness: "pi", modelKey: "acme/fast" });
     expect(spawns.phase(a2)).toBe("queued");
 
     spawns.setConcurrency({ default: 4 });
 
-    expect(spawns.phase(a2)).toBe("spawned");
+    expect(spawns.phase(a2)).toBe("running");
   });
 });

@@ -5,13 +5,21 @@ import type { SubagentType } from "../agents/types.js";
 import type { AgentStatus } from "../types.js";
 import type { Theme } from "./types.js";
 
-/** Single source of truth for per-agent status icons (tool call lines, status widget, conversation viewer). */
+/**
+ * Single source of truth for per-agent status icons (tool call lines, status
+ * widget, conversation viewer). Every mark is single-cell: a row of them is a
+ * column, and a double-width glyph would shift everything after it.
+ */
 const STATUS_ICON: Record<
   AgentStatus,
-  { icon: string; color: "accent" | "success" | "error" | "dim" }
+  { icon: string; color: "accent" | "success" | "warning" | "error" | "dim" }
 > = {
   queued: { icon: "◆", color: "accent" },
-  spawned: { icon: "◈", color: "accent" },
+  running: { icon: "◈", color: "accent" },
+  // The two phases that need a person share the warning color, so neither is
+  // quieter than a run that is getting on with it.
+  blocked: { icon: "‖", color: "warning" },
+  stalled: { icon: "◌", color: "warning" },
   completed: { icon: "✓", color: "success" },
   error: { icon: "✗", color: "error" },
   stopped: { icon: "■", color: "dim" },

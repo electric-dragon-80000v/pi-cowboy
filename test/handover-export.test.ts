@@ -81,7 +81,7 @@ describe("handoverExportSeverity", () => {
 
   it.each([
     { kind: "agent-unknown" },
-    { kind: "agent-not-settled", status: "spawned" },
+    { kind: "agent-not-settled", status: "running" },
     { kind: "harness-cannot-export-session", harness: "pi" },
     { kind: "never-started" },
     { kind: "handover-in-progress", detail: "busy" },
@@ -116,10 +116,10 @@ describe("handoverExportFaultReason", () => {
     expect(
       handoverExportFaultReason({
         kind: "agent-not-settled",
-        status: "spawned",
+        status: "running",
       }),
     ).toBe(
-      "is still spawned — its session cannot be read while the run is in that state. Nothing was changed.",
+      "is still running — its session cannot be read while the run is in that state. Nothing was changed.",
     );
   });
 

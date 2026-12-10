@@ -392,6 +392,8 @@ The object returned by `create` supplies the entire terminal and process hosting
 | `multiplexer`   | string                  | Multiplexer identifier string recorded in persisted host references.                                                                                                                                                  |
 | `harnessLayers` | `HarnessLayerBinding[]` | Harness layers this multiplexer needs, each naming a harness id and a `HarnessLayer` to lay over it. Applied once this multiplexer is the session's host, so a session it does not host never gets them.              |
 
+Every live-state answer — `host.observe`, `listPlacements`, and `placements.observePane` — is one of `idle`, `working`, `blocked`, `done`, `error`, or `unknown`. Report the status the multiplexer actually reads: `error` is a turn that ended in failure, which is not a run outcome `pi-cowboy` records, and `unknown` is a pane it cannot read, never evidence that an agent is gone or that a run is quiet.
+
 ### Environment Detection and Fallback
 
 A multiplexer can only host a session if its `hosts()` hook returns `true`. Detection relies on environment variables (for example, the built-in `herdr` multiplexer inspects `process.env.HERDR_ENV`, and `herdr-app` inspects `process.env.HC_TERMINAL_ID`).

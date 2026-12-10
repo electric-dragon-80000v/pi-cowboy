@@ -33,7 +33,7 @@ function spawnWith(id: string, lifecycle: AgentSpawn["lifecycle"]): AgentSpawn {
 }
 
 function spawnedSpawn(id: string): AgentSpawn {
-  return spawnWith(id, { phase: "spawned", startedAt: 1 });
+  return spawnWith(id, { phase: "running", startedAt: 1 });
 }
 
 function settledSpawn(id: string): AgentSpawn {
@@ -142,8 +142,8 @@ describe("executeSteerAgentTool — batch", () => {
     ]);
     expect(text(result)).toBe(
       [
-        `Message delivered to spawned agent ${ID_A}. Delivery is fire-and-forget — the agent picks it up on its next turn; its next completion message will report the result.`,
-        `Message delivered to spawned agent ${ID_B}. Delivery is fire-and-forget — the agent picks it up on its next turn; its next completion message will report the result.`,
+        `Message delivered to running agent ${ID_A}. Delivery is fire-and-forget — the agent picks it up on its next turn; its next completion message will report the result.`,
+        `Message delivered to running agent ${ID_B}. Delivery is fire-and-forget — the agent picks it up on its next turn; its next completion message will report the result.`,
       ].join("\n\n---\n\n"),
     );
     expect(result.details.agents).toEqual([
@@ -157,7 +157,7 @@ describe("executeSteerAgentTool — batch", () => {
     // The real session revives inside steer, re-projecting the lifecycle to
     // spawned before it returns.
     installManager({ [ID_A]: spawn }, () => {
-      spawn.lifecycle = { phase: "spawned", startedAt: 1 };
+      spawn.lifecycle = { phase: "running", startedAt: 1 };
       return { kind: "delivered" };
     });
 
@@ -188,7 +188,7 @@ describe("executeSteerAgentTool — batch", () => {
     const result = await steer({ agent_ids: [ID_A], message: "keep going" });
 
     expect(text(result)).toContain("but it was not revived");
-    expect(text(result)).not.toContain("spawned again");
+    expect(text(result)).not.toContain("running again");
   });
 
   it("reports a refusal with both the state and the reason, and still steers the rest", async () => {
@@ -210,7 +210,7 @@ describe("executeSteerAgentTool — batch", () => {
     expect(body).toContain(
       `Agent ${ID_A} was not steered (completed): agent has no pane (it was cleaned up)`,
     );
-    expect(body).toContain(`Message delivered to spawned agent ${ID_B}`);
+    expect(body).toContain(`Message delivered to running agent ${ID_B}`);
     expect(body).toContain("\n\n---\n\n");
     expect(result.details.agents).toEqual([
       {
@@ -236,7 +236,7 @@ describe("executeSteerAgentTool — batch", () => {
 
     const body = text(result);
     expect(body).toContain("steering failed: host unavailable");
-    expect(body).toContain(`Message delivered to spawned agent ${ID_B}`);
+    expect(body).toContain(`Message delivered to running agent ${ID_B}`);
     expect(result.details.agents).toEqual([
       {
         kind: "refused",
@@ -261,7 +261,7 @@ describe("executeSteerAgentTool — batch", () => {
     const body = text(result);
     expect(body).toContain("had settled (completed)");
     expect(body).toContain("was not revived");
-    expect(body).not.toContain("spawned again");
+    expect(body).not.toContain("running again");
     expect(result.details.agents).toEqual([
       {
         kind: "delivered-not-revived",
@@ -286,7 +286,7 @@ describe("executeSteerAgentTool — batch", () => {
     expect(body).toContain(
       `Agent ${ID_A} was not steered: not found. Active agents:`,
     );
-    expect(body).not.toContain("delivered to spawned agent a1b2c3d4");
+    expect(body).not.toContain("delivered to running agent a1b2c3d4");
     expect(result.details.agents[0]).toEqual({
       kind: "refused",
       agentId: ID_A,
@@ -346,7 +346,7 @@ describe("steer_cowboy_agent registration", () => {
     expect(tool.description).toContain("`agent_ids`");
     expect(tool.description).toMatch(/independently/);
     expect(tool.description).toContain("single `message`");
-    expect(tool.description).toContain("spawned");
+    expect(tool.description).toContain("running");
     expect(tool.description).toContain("SETTLED");
     expect(tool.description).toContain("REVIVED");
     expect(tool.description).toContain("fire-and-forget");

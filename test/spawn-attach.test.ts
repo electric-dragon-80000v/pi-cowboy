@@ -20,7 +20,7 @@ import { ConcurrencyPools } from "../src/concurrency-pools.js";
 import type { AgentHost, AgentHostRef } from "../src/agents/agent-host.js";
 import type { DeliverableSource } from "../src/subagent/deliverable.js";
 import type { SupervisorTransport } from "../src/subagent/pane-supervisor.js";
-import type { AgentSpawn, AgentLifecycleState } from "../src/types.js";
+import type { AgentSpawn, AgentLifecycleState, AutoRun } from "../src/types.js";
 import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
 import { TEST_PANE, TEST_PLACEMENTS } from "./helpers/pane-control.js";
 
@@ -85,9 +85,9 @@ function fakeHost() {
 
 /** The store's view of one in-flight run, as a reloaded session would find it. */
 function adoptedSpawn(
-  over: Partial<AgentSpawn> = {},
+  over: Partial<AutoRun> = {},
   lifecycle: AgentLifecycleState = {
-    phase: "spawned",
+    phase: "running",
     startedAt: 1_700_000_000_000,
     launch: { resultFile: "/tmp/pi-cowboy/aaaaaaaa/result.md" },
   },
@@ -100,6 +100,7 @@ function adoptedSpawn(
       description: "the adopted task",
       taskSlug: "the-adopted-task",
       orchestration: TEST_ORCHESTRATION,
+      orchestrate: "auto",
     },
     execution: {
       promise: Promise.resolve(""),
@@ -225,7 +226,7 @@ describe("SubagentSession.attach", () => {
 
   it("falls back to the run's canonical report path when the record has none", () => {
     const { host } = fakeHost();
-    const spawn = adoptedSpawn({}, { phase: "spawned", startedAt: 1 });
+    const spawn = adoptedSpawn({}, { phase: "running", startedAt: 1 });
     store.add(spawn);
     const deliverables: string[] = [];
     const deps = attachDeps(host);
@@ -238,6 +239,34 @@ describe("SubagentSession.attach", () => {
 
     expect(deliverables[0]).toMatch(/aaaaaaaa.*result\.md$/);
   });
+
+  it.each(["blocked", "stalled"] as const)(
+    "adopts a record left %s without restating its phase",
+    (phase) => {
+      const { host } = fakeHost();
+      const spawn = adoptedSpawn(
+        {},
+        {
+          phase,
+          startedAt: 1_700_000_000_000,
+          launch: { resultFile: "/tmp/pi-cowboy/aaaaaaaa/result.md" },
+        },
+      );
+      store.add(spawn);
+
+      const session = SubagentSession.attach({
+        spawn,
+        harness: "pi",
+        deps: attachDeps(host),
+      });
+
+      // A record carries the phase its pane was last observed in, so the run
+      // comes back in it: the record is the last reading there is, and the first
+      // sweep replaces it with a fresh one.
+      expect(spawn.lifecycle.phase).toBe(phase);
+      expect(session.isActive()).toBe(true);
+    },
+  );
 
   it("refuses a record that names no pane, rather than inventing one", () => {
     const { host } = fakeHost();
@@ -555,7 +584,7 @@ describe("an eagerly attached run reports on its own", () => {
     const { host } = fakeHost();
     // The child finished and wrote its report, and the session reloaded inside the
     // confirm window — before that report was ever handed to a parent. The record
-    // is still `spawned`, which is the proof: settlement is what delivers. Swallowing
+    // is still `running`, which is the proof: settlement is what delivers. Swallowing
     // the file would leave a finished run stuck forever.
     const report = { content: "the answer nobody saw", mtime: 1 };
     const ended: string[] = [];
@@ -653,7 +682,7 @@ describe("AgentManager on runs a reload restored", () => {
     await expect(fleet.steer("aaaaaaaa", "keep going")).resolves.toEqual({
       kind: "delivered",
     });
-    expect(fleet.getSpawn("aaaaaaaa")?.lifecycle.phase).toBe("spawned");
+    expect(fleet.getSpawn("aaaaaaaa")?.lifecycle.phase).toBe("running");
     expect(startCalls).toEqual([]);
     fleet.dispose();
   });

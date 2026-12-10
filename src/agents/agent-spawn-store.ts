@@ -47,6 +47,24 @@ export class AgentSpawnStore {
   private spawns = new Map<string, AgentSpawn>();
   /** Where this store mirrors itself; null until the shell binds it (and after shutdown). */
   private observer: AgentSpawnObserver | null = null;
+  /** Bound watchers of the store's contents, one per reader that wakes on a move. */
+  private readonly changeListeners = new Set<() => void>();
+
+  /**
+   * Watch the store's contents move. The shell binds the watchdog's sweep here:
+   * with nothing to poll it arms no timer, so a spawn appearing, a phase moving
+   * or a record being dropped is what starts or quiets it. Returns the unbinding.
+   */
+  onChange(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => {
+      this.changeListeners.delete(listener);
+    };
+  }
+
+  private notifyChange(): void {
+    for (const listener of this.changeListeners) listener();
+  }
   /**
    * Bind the backing store. The shell wires the session journal here at session
    * start and unbinds it at shutdown, so a store that outlives a session never
@@ -85,6 +103,7 @@ export class AgentSpawnStore {
     }
     this.spawns.set(spawn.id, spawn);
     this.publish(spawn);
+    this.notifyChange();
   }
 
   /**
@@ -105,6 +124,7 @@ export class AgentSpawnStore {
   save(spawn: AgentSpawn): void {
     if (this.spawns.get(spawn.id) !== spawn) return;
     this.publish(spawn);
+    this.notifyChange();
   }
 
   /**
@@ -130,6 +150,7 @@ export class AgentSpawnStore {
     if (spawn === undefined) return;
     this.spawns.delete(id);
     if (isListedOwnership(ownershipOf(spawn))) this.observer?.forget(id);
+    this.notifyChange();
   }
 
   /**

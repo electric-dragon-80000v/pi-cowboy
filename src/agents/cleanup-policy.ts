@@ -347,7 +347,9 @@ export function recoveryGate(
     case "idle":
     case "blocked":
     case "done":
+    case "error":
     case "unknown":
+    case "unparseable":
       return {
         kind: "allow",
         basis: { kind: "pane-not-working", state: observation.state },

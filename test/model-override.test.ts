@@ -165,7 +165,6 @@ const PARAMS_TEMPLATE = {
       task_name: "fix login",
     },
   ],
-  run_in_background: true,
 };
 
 /**
@@ -737,32 +736,6 @@ describe("cowboy_agent per-call model override", () => {
     );
     expect(mintSpawnIdMock).not.toHaveBeenCalled();
     expect(spawnMock).not.toHaveBeenCalled();
-  });
-
-  it("reports the model that actually runs in the tool details", async () => {
-    const input: CowboyAgents & Record<string, unknown> = {
-      ...PARAMS(),
-      agents: [{ ...structuredClone(PARAMS().agents[0]), model: OVERRIDE_KEY }],
-    };
-    await toolCallListener(
-      { toolName: "cowboy_agent", input } as unknown as ToolCallEvent,
-      ctx,
-    );
-    // The foreground path renders details from the spawn's invocation.
-    spawnMock.mockImplementation(() => ({
-      agentId: AGENT_ID,
-      spawn: settledSpawn({ modelName: "special-model" }),
-    }));
-    input.run_in_background = false;
-    const result = await executeAgentTool("", input, undefined, undefined, ctx);
-    // Single-item foreground preserves the unified `{ agents: [...] }` shape.
-    const details = result.details as unknown as {
-      agents: Array<Record<string, unknown>>;
-    };
-    expect(details.agents[0].modelName).toBe("special-model");
-    expect(details.agents[0].modelId).toBe("special-model");
-    // A foreground run that completed reads as a success.
-    expect(result.details.severity).toBe("success");
   });
 });
 

@@ -34,6 +34,13 @@ const shell = vi.hoisted(() => ({
     // The eager attach after wiring; this file asserts the wiring, not the attach.
     attachSpawns: vi.fn(),
   } as unknown,
+  /** Stands in for the real sleep: this file asserts the wiring, not the sweep. */
+  watchdog: {
+    start: vi.fn(),
+    stop: vi.fn(),
+    rearm: vi.fn(),
+    sweep: vi.fn(async () => {}),
+  },
   active: [] as string[],
   registeredTools: [] as string[],
   /** The store each test starts from; a reload's "memory" is exactly this. */
@@ -53,6 +60,7 @@ vi.mock("../src/shell.js", async (importOriginal) => ({
   setManager: vi.fn(),
   setCoordinator: vi.fn(),
   getAgentSpawns: () => shell.spawnStore,
+  getWatchdog: () => shell.watchdog,
   getPiInstance: () => ({
     getActiveTools: () => [...shell.active],
     setActiveTools: (names: string[]) => {
@@ -371,12 +379,13 @@ describe("session_shutdown", () => {
 function trackedSpawn(id: string): AgentSpawn {
   return {
     id,
-    lifecycle: { phase: "spawned", startedAt: 1_700_000_000_000 },
+    lifecycle: { phase: "running", startedAt: 1_700_000_000_000 },
     display: {
       type: "general-purpose",
       description: "still running",
       taskSlug: `task-${id}`,
       orchestration: TEST_ORCHESTRATION,
+      orchestrate: "auto",
     },
     execution: {
       promise: Promise.resolve(""),
@@ -476,7 +485,7 @@ describe("session_start and the spawn journal", () => {
     installStore({});
     booted.kind = "unhosted";
     shell.branch.push(
-      branchRecord({ v: 1, kind: "forgotten", spawnId: "a", at: 1 }),
+      branchRecord({ v: 2, kind: "forgotten", spawnId: "a", at: 1 }),
     );
 
     // The branch is never read: a session that can launch no agent restores none.

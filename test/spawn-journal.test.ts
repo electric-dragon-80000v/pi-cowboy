@@ -17,7 +17,7 @@ import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
 function spawn(
   id: string,
   lifecycle: AgentSpawn["lifecycle"] = {
-    phase: "spawned",
+    phase: "running",
     startedAt: 1_700_000_000_000,
   },
 ): AgentSpawn {
@@ -29,6 +29,7 @@ function spawn(
       description: `task ${id}`,
       taskSlug: `task-${id}`,
       orchestration: TEST_ORCHESTRATION,
+      orchestrate: "auto",
     },
     execution: {
       promise: Promise.resolve(""),
@@ -71,7 +72,7 @@ function journalEntry(entry: SpawnJournalEntry): unknown {
 
 /** One `spawn` entry, as the journal would write it for this spawn at this moment. */
 function spawnEntry(spawn_: AgentSpawn, at: number): SpawnJournalEntry {
-  return { v: 1, kind: "spawn", at, record: recordOf(spawn_, at) };
+  return { v: 2, kind: "spawn", at, record: recordOf(spawn_, at) };
 }
 
 /** Bind a journal over a recording `append` and a fixed branch. */
@@ -99,7 +100,7 @@ describe("writing", () => {
 
     expect(appended).toHaveLength(1);
     expect(appended[0]).toMatchObject({
-      v: 1,
+      v: 2,
       kind: "spawn",
       at: 1_000,
       record: { id: "aaaaaaaa" },
@@ -112,7 +113,7 @@ describe("writing", () => {
     journal.forget("aaaaaaaa");
 
     expect(appended).toEqual([
-      { v: 1, kind: "forgotten", spawnId: "aaaaaaaa", at: 1_000 },
+      { v: 2, kind: "forgotten", spawnId: "aaaaaaaa", at: 1_000 },
     ]);
   });
 
@@ -124,6 +125,36 @@ describe("writing", () => {
     journal.forget("aaaaaaaa");
 
     expect(appended).toEqual([]);
+  });
+
+  it.each(["blocked", "stalled"] as const)(
+    "writes the phase the pane was last observed in (%s)",
+    (phase) => {
+      const { journal, appended } = harness();
+
+      journal.record(
+        spawn("aaaaaaaa", { phase, startedAt: 1_700_000_000_000 }),
+      );
+
+      const entry = appended[0]!;
+      if (entry.kind !== "spawn") throw new Error("expected a spawn entry");
+      expect(entry.record.lifecycle).toEqual({
+        phase,
+        startedAt: 1_700_000_000_000,
+      });
+    },
+  );
+
+  it("writes an entry for every observed phase change", () => {
+    const { journal, appended } = harness();
+    const startedAt = 1_700_000_000_000;
+
+    journal.record(spawn("aaaaaaaa"));
+    journal.record(spawn("aaaaaaaa", { phase: "blocked", startedAt }));
+    journal.record(spawn("aaaaaaaa", { phase: "stalled", startedAt }));
+    journal.record(spawn("aaaaaaaa", { phase: "running", startedAt }));
+
+    expect(appended).toHaveLength(4);
   });
 
   it("drops an append identical to the last one written for that id", () => {
@@ -211,7 +242,7 @@ describe("replay", () => {
     const { journal } = harness([
       { type: "message", message: { role: "user", content: "hi" } },
       // Another extension's custom entry, same file, different type.
-      { type: "custom", customType: "someone.else", data: { v: 1 } },
+      { type: "custom", customType: "someone.else", data: { v: 2 } },
     ]);
 
     expect(journal.replay()).toEqual({ records: [], unreadable: 0 });
@@ -220,19 +251,19 @@ describe("replay", () => {
   it("keeps the newest record per id, in first-seen order", () => {
     const branch = [
       journalEntry({
-        v: 1,
+        v: 2,
         kind: "spawn",
         at: 1,
         record: recordOf(spawn("aaaaaaaa"), 1),
       }),
       journalEntry({
-        v: 1,
+        v: 2,
         kind: "spawn",
         at: 1,
         record: recordOf(spawn("bbbbbbbb"), 2),
       }),
       journalEntry({
-        v: 1,
+        v: 2,
         kind: "spawn",
         at: 1,
         record: recordOf(spawn("aaaaaaaa"), 3),
@@ -253,18 +284,18 @@ describe("replay", () => {
   it("removes an id a tombstone names, so a drop is not resurrected", () => {
     const branch = [
       journalEntry({
-        v: 1,
+        v: 2,
         kind: "spawn",
         at: 1,
         record: recordOf(spawn("aaaaaaaa"), 1),
       }),
       journalEntry({
-        v: 1,
+        v: 2,
         kind: "spawn",
         at: 1,
         record: recordOf(spawn("bbbbbbbb"), 1),
       }),
-      journalEntry({ v: 1, kind: "forgotten", spawnId: "aaaaaaaa", at: 2 }),
+      journalEntry({ v: 2, kind: "forgotten", spawnId: "aaaaaaaa", at: 2 }),
     ];
 
     const replayed = createSpawnJournal({
@@ -278,14 +309,14 @@ describe("replay", () => {
   it("re-adopts an id that was forgotten and then spawned again", () => {
     const branch = [
       journalEntry({
-        v: 1,
+        v: 2,
         kind: "spawn",
         at: 1,
         record: recordOf(spawn("aaaaaaaa"), 1),
       }),
-      journalEntry({ v: 1, kind: "forgotten", spawnId: "aaaaaaaa", at: 2 }),
+      journalEntry({ v: 2, kind: "forgotten", spawnId: "aaaaaaaa", at: 2 }),
       journalEntry({
-        v: 1,
+        v: 2,
         kind: "spawn",
         at: 1,
         record: recordOf(spawn("aaaaaaaa"), 3),
@@ -303,7 +334,7 @@ describe("replay", () => {
   it("skips an entry it cannot decode rather than losing the rest", () => {
     const branch = [
       journalEntry({
-        v: 1,
+        v: 2,
         kind: "spawn",
         at: 1,
         record: recordOf(spawn("aaaaaaaa"), 1),
@@ -314,7 +345,7 @@ describe("replay", () => {
         data: { v: 99 },
       },
       journalEntry({
-        v: 1,
+        v: 2,
         kind: "spawn",
         at: 1,
         record: recordOf(spawn("bbbbbbbb"), 1),

@@ -23,7 +23,7 @@ import type { SpawnIntent } from "../src/spawn/spawn-coordinator.js";
 import type { AgentSpawn, ModelChoice } from "../src/types.js";
 import type { HarnessId } from "../src/agents/harness.js";
 import { nextSpawnId } from "./helpers/spawn-ids.js";
-import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
+import { TEST_REQUEST } from "./helpers/orchestration.js";
 
 /** A paired model selection for the given "provider/id" concurrency key. */
 function selectionFor(key: string): ModelChoice {
@@ -70,7 +70,7 @@ class FakeManager implements TaskRegistryDeps {
     return this.spawns.get(agentId);
   }
 
-  queuePosition(agentId: string): number {
+  queuePosition(agentId: string): number | null {
     return this.pools.queuePosition(agentId);
   }
 
@@ -103,7 +103,7 @@ class FakeManager implements TaskRegistryDeps {
     if (!spawn || spawn.lifecycle.phase !== "queued") return false;
     if (reservation) this.pools.reserve(id, reservation);
     spawn.lifecycle = {
-      phase: "spawned",
+      phase: "running",
       startedAt: Date.now(),
     };
     return true;
@@ -147,7 +147,7 @@ function intent(overrides: Partial<SpawnIntent> = {}): SpawnIntent {
     description: "some task",
     taskSlug: "fix-login-flow",
     spawnId: nextSpawnId(),
-    orchestration: TEST_ORCHESTRATION,
+    orchestration: TEST_REQUEST,
     // A model selection adds its model and provider pools; every spawn counts against the global pool.
     modelChoice: selectionFor("freebuff/gpt-5.2"),
     ...overrides,
@@ -159,7 +159,7 @@ describe("HerdrTaskRegistry.admit", () => {
     const { registry, manager } = makePair();
     const admission = await registry.admit(intent());
     expect(admission).toEqual({ status: "admitted", agentId: "a1" });
-    expect(manager.getSpawn("a1")?.lifecycle.phase).toBe("spawned");
+    expect(manager.getSpawn("a1")?.lifecycle.phase).toBe("running");
   });
 
   it("queues a spawn behind the concurrency limit with a FIFO position", async () => {

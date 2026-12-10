@@ -9,7 +9,6 @@ import {
   DISPOSE_QUEUED_MESSAGE,
   abortQueuedRun,
   activateRun,
-  activeRun,
   createRun,
   disposeLiveRun,
   disposeQueuedRun,
@@ -17,6 +16,7 @@ import {
   enterSettling,
   failStart,
   finishSettling,
+  observeRunPhase,
   projectLifecycle,
   restoreRun,
   reviveRun,
@@ -91,7 +91,12 @@ describe("run-state start", () => {
 
   it("activates a launching process and nothing else", () => {
     expect(activateRun(launching())).toEqual({
-      process: { kind: "active", queuedAt: QUEUED_AT, startedAt: STARTED_AT },
+      process: {
+        kind: "active",
+        queuedAt: QUEUED_AT,
+        startedAt: STARTED_AT,
+        phase: "running",
+      },
       shell: HELD,
     });
     const settled = finishSettling(settlingCompleted());
@@ -232,6 +237,7 @@ describe("run-state revive", () => {
         kind: "active",
         queuedAt: QUEUED_AT,
         startedAt: STARTED_AT + 5_000,
+        phase: "running",
       },
       shell: HELD,
     });
@@ -242,7 +248,12 @@ describe("run-state revive", () => {
   it("revives a never-started settlement too, dropping its terminal", () => {
     const settled = abortQueuedRun(queued(), "agent", COMPLETED_AT);
     expect(reviveRun(settled, STARTED_AT)).toEqual({
-      process: { kind: "active", queuedAt: QUEUED_AT, startedAt: STARTED_AT },
+      process: {
+        kind: "active",
+        queuedAt: QUEUED_AT,
+        startedAt: STARTED_AT,
+        phase: "running",
+      },
       shell: HELD,
     });
   });
@@ -288,6 +299,7 @@ describe("run-state disposal", () => {
         kind: "active",
         queuedAt: QUEUED_AT,
         startedAt: STARTED_AT,
+        phase: "running",
       },
       shell: DISPOSED,
     });
@@ -300,6 +312,7 @@ describe("run-state disposal", () => {
         kind: "active",
         queuedAt: QUEUED_AT,
         startedAt: STARTED_AT,
+        phase: "running",
       },
       shell: DISPOSED,
     });
@@ -360,23 +373,83 @@ describe("run-state drop", () => {
   });
 });
 
-describe("activeRun", () => {
-  it("is active from the first moment, with the times a run already earned", () => {
-    const state = activeRun(1_000, 2_000);
+describe("restoreRun live phases", () => {
+  it.each(["blocked", "stalled"] as const)(
+    "keeps the phase the record was left in (%s)",
+    (phase) => {
+      const state = restoreRun({ phase, startedAt: 2_000 });
+
+      expect(state).toEqual({
+        process: {
+          kind: "active",
+          queuedAt: 2_000,
+          startedAt: 2_000,
+          phase,
+        },
+        shell: "held",
+      });
+    },
+  );
+
+  it("is active from the first moment, with its start standing in for a queue time", () => {
+    const state = restoreRun({ phase: "running", startedAt: 2_000 });
 
     expect(state).toEqual({
-      process: { kind: "active", queuedAt: 1_000, startedAt: 2_000 },
+      process: {
+        kind: "active",
+        queuedAt: 2_000,
+        startedAt: 2_000,
+        phase: "running",
+      },
       shell: "held",
     });
   });
 
-  it("projects a spawned lifecycle, not a queued one", () => {
-    // An attached run was in flight before this session met it; nothing here is
-    // waiting on a launch, so it must never read as queued.
-    expect(projectLifecycle(activeRun(1_000, 2_000), {})).toEqual({
-      phase: "spawned",
+  it("projects a running lifecycle, not a queued one", () => {
+    // The run was in flight before this session met it; nothing here is waiting
+    // on a launch, so it must never read as queued.
+    expect(
+      projectLifecycle(restoreRun({ phase: "running", startedAt: 2_000 })!, {}),
+    ).toEqual({
+      phase: "running",
       startedAt: 2_000,
     });
+  });
+});
+
+describe("run-state observation", () => {
+  it("moves an active run to the phase a sweep read, and projects it", () => {
+    const blocked = observeRunPhase(active(), "blocked");
+
+    expect(blocked).toEqual({
+      process: {
+        kind: "active",
+        queuedAt: QUEUED_AT,
+        startedAt: STARTED_AT,
+        phase: "blocked",
+      },
+      shell: HELD,
+    });
+    expect(lifecycleOf(blocked)).toEqual({
+      phase: "blocked",
+      startedAt: STARTED_AT,
+    });
+  });
+
+  it("is a no-op for the phase the run already has", () => {
+    const run = active();
+    expect(observeRunPhase(run, "running")).toBe(run);
+  });
+
+  it("leaves every process that is not active untouched", () => {
+    const stillQueued = queued();
+    expect(observeRunPhase(stillQueued, "stalled")).toBe(stillQueued);
+    const stillLaunching = launching();
+    expect(observeRunPhase(stillLaunching, "blocked")).toBe(stillLaunching);
+    const settled = finishSettling(settlingCompleted());
+    expect(observeRunPhase(settled, "running")).toBe(settled);
+    const dropped = dropRun(active(), NO_ARTIFACTS);
+    expect(observeRunPhase(dropped, "stalled")).toBe(dropped);
   });
 });
 
@@ -390,11 +463,11 @@ describe("projectLifecycle", () => {
 
   it("spawns launching and active processes as started", () => {
     expect(lifecycleOf(launching())).toEqual({
-      phase: "spawned",
+      phase: "running",
       startedAt: STARTED_AT,
     });
     expect(lifecycleOf(active())).toEqual({
-      phase: "spawned",
+      phase: "running",
       startedAt: STARTED_AT,
     });
   });
@@ -474,11 +547,11 @@ describe("projectLifecycle", () => {
 
   it("keeps a disposed shell on its live process projection", () => {
     expect(lifecycleOf(disposeLiveRun(launching()))).toEqual({
-      phase: "spawned",
+      phase: "running",
       startedAt: STARTED_AT,
     });
     expect(lifecycleOf(disposeLiveRun(active()))).toEqual({
-      phase: "spawned",
+      phase: "running",
       startedAt: STARTED_AT,
     });
   });
@@ -491,7 +564,7 @@ const LAUNCH: AgentLaunchState = {
 describe("projectLifecycle artifacts", () => {
   it("carries the launch into a spawned run and the retention reason into a settled one", () => {
     expect(projectLifecycle(active(), { launch: LAUNCH })).toEqual({
-      phase: "spawned",
+      phase: "running",
       startedAt: STARTED_AT,
       launch: LAUNCH,
     });
@@ -542,7 +615,7 @@ describe("projectLifecycle artifacts", () => {
       { launch: LAUNCH },
     );
 
-    expect(revived).toMatchObject({ phase: "spawned", launch: LAUNCH });
+    expect(revived).toMatchObject({ phase: "running", launch: LAUNCH });
     expect(revived).not.toHaveProperty("worktreeRetentionReason");
   });
 });
@@ -551,7 +624,9 @@ describe("restoreRun", () => {
   it("gives every recorded phase the run state its lifecycle says", () => {
     const phases: readonly AgentLifecycleState[] = [
       { phase: "queued", queuedAt: QUEUED_AT },
-      { phase: "spawned", startedAt: STARTED_AT },
+      { phase: "running", startedAt: STARTED_AT },
+      { phase: "blocked", startedAt: STARTED_AT },
+      { phase: "stalled", startedAt: STARTED_AT },
       {
         phase: "settled",
         startedAt: STARTED_AT,
@@ -574,9 +649,24 @@ describe("restoreRun", () => {
       "held",
       "held",
       "held",
+      "held",
+      "held",
     ]);
+    const liveIn = (phase: "running" | "blocked" | "stalled"): RunState => ({
+      process: {
+        kind: "active",
+        queuedAt: STARTED_AT,
+        startedAt: STARTED_AT,
+        phase,
+      },
+      shell: "held",
+    });
     expect(restoreRun(phases[0]!)).toEqual(createRun(QUEUED_AT));
-    expect(restoreRun(phases[1]!)).toEqual(activeRun(STARTED_AT, STARTED_AT));
+    expect(restoreRun(phases[1]!)).toEqual(liveIn("running"));
+    // A recorded block or stall is the last reading there is, so the run comes
+    // back in it; the first sweep replaces it with a fresh one.
+    expect(restoreRun(phases[2]!)).toEqual(liveIn("blocked"));
+    expect(restoreRun(phases[3]!)).toEqual(liveIn("stalled"));
   });
 
   it("round-trips a settled outcome when the session holds its artifacts", () => {

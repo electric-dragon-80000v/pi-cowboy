@@ -32,7 +32,7 @@ import type {
 import { AgentSpawnStore } from "../src/agents/agent-spawn-store.js";
 import { ACTIVE_AGENT_PHASES } from "../src/types.js";
 import { nextSpawnId } from "./helpers/spawn-ids.js";
-import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
+import { TEST_REQUEST } from "./helpers/orchestration.js";
 import { TEST_PANE, TEST_PLACEMENTS } from "./helpers/pane-control.js";
 import { noMultiplexer } from "./helpers/transport.js";
 
@@ -202,7 +202,7 @@ describe("AgentManager supervisor launch→watch seam", () => {
       {
         description: "do it",
         spawnId: nextSpawnId(),
-        orchestration: TEST_ORCHESTRATION,
+        orchestration: TEST_REQUEST,
       },
     );
     await vi.advanceTimersByTimeAsync(0);
@@ -266,7 +266,10 @@ describe("AgentManager supervisor launch→watch seam", () => {
     manager.spawn({} as never, {} as never, "general-purpose", "do it", {
       description: "do it",
       spawnId: nextSpawnId(),
-      orchestration: { ...OPS_TEMPLATE, guidance },
+      orchestration: {
+        mode: "auto",
+        template: { ...OPS_TEMPLATE, guidance },
+      },
     });
     await vi.advanceTimersByTimeAsync(0);
     await Promise.resolve();
@@ -349,7 +352,7 @@ describe("AgentManager supervisor launch→watch seam", () => {
         description: "do it",
         spawnId: nextSpawnId(),
         modelChoice: testSelection(),
-        orchestration: TEST_ORCHESTRATION,
+        orchestration: TEST_REQUEST,
       },
     );
     // The report settles on the second poll: the first sighting is held.
@@ -441,7 +444,7 @@ describe("AgentManager supervisor launch→watch seam", () => {
         description: "do it",
         spawnId: nextSpawnId(),
         modelChoice: testSelection(),
-        orchestration: TEST_ORCHESTRATION,
+        orchestration: TEST_REQUEST,
       },
     );
     await vi.advanceTimersByTimeAsync(0);
@@ -451,8 +454,8 @@ describe("AgentManager supervisor launch→watch seam", () => {
 
     // Ten report-less polls settle nothing.
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(spawn.lifecycle).toMatchObject({ phase: "spawned" });
-    expect(spawn.lifecycle.phase).toBe("spawned");
+    expect(spawn.lifecycle).toMatchObject({ phase: "running" });
+    expect(spawn.lifecycle.phase).toBe("running");
     expect(stopCalls).toEqual([]);
     expect(nudges).toEqual([]);
 
@@ -499,6 +502,7 @@ describe("AgentManager.spawn start failure", () => {
         description: "do it",
         spawnId: nextSpawnId(),
         modelChoice: testSelection(),
+        orchestration: TEST_REQUEST,
       } as SpawnOptions),
     ).toThrow("start boom");
 
@@ -534,7 +538,7 @@ describe("AgentManager.spawn orchestration designator", () => {
         description: "do it",
         spawnId: nextSpawnId(),
         // Template names are opaque, never normalized.
-        orchestration: OPS_TEMPLATE,
+        orchestration: { mode: "auto", template: OPS_TEMPLATE },
       } as SpawnOptions,
     );
 
@@ -554,7 +558,7 @@ describe("AgentManager.spawn orchestration designator", () => {
       },
       getSpawn: () => undefined,
       findTaskAttempts: async () => [],
-      queuePosition: () => 0,
+      queuePosition: () => null,
     });
     const intent: SpawnIntent = {
       type: "general-purpose",
@@ -563,12 +567,15 @@ describe("AgentManager.spawn orchestration designator", () => {
       spawnId: nextSpawnId(),
       requestedHarness: "pig",
       runInBackground: true,
-      orchestration: OPS_TEMPLATE,
+      orchestration: { mode: "auto", template: OPS_TEMPLATE },
     };
 
     await registry.admit(intent);
 
-    expect(captured!.orchestration).toEqual(OPS_TEMPLATE);
+    expect(captured!.orchestration).toEqual({
+      mode: "auto",
+      template: OPS_TEMPLATE,
+    });
     expect(captured!.requestedHarness).toBe("pig");
   });
 });
@@ -679,7 +686,7 @@ describe("AgentManager fleet routing", () => {
       description: "do it",
       spawnId: nextSpawnId(),
       modelChoice: testSelection(),
-      orchestration: TEST_ORCHESTRATION,
+      orchestration: TEST_REQUEST,
     });
   }
 
@@ -694,7 +701,7 @@ describe("AgentManager fleet routing", () => {
       description: "do it",
       spawnId: nextSpawnId(),
       requestedHarness: "pig",
-      orchestration: TEST_ORCHESTRATION,
+      orchestration: TEST_REQUEST,
     });
 
     expect(fake.identities).toEqual([{ harness: "pig", modelKey: undefined }]);
@@ -715,7 +722,7 @@ describe("AgentManager fleet routing", () => {
       description: "do it",
       spawnId: nextSpawnId(),
       requestedHarness: "pig",
-      orchestration: TEST_ORCHESTRATION,
+      orchestration: TEST_REQUEST,
     });
     await vi.advanceTimersByTimeAsync(0);
     await Promise.resolve();
@@ -741,7 +748,7 @@ describe("AgentManager fleet routing", () => {
     expect(fake.capturedStart().start([pool])).toBe(true);
 
     expect(manager.getSpawn(id)!.lifecycle).toMatchObject({
-      phase: "spawned",
+      phase: "running",
     });
     manager.dispose();
   });
@@ -807,13 +814,13 @@ describe("AgentManager fleet routing", () => {
     await vi.advanceTimersByTimeAsync(0);
     await Promise.resolve();
     expect(manager.getSpawn(id)!.lifecycle).toMatchObject({
-      phase: "spawned",
+      phase: "running",
     });
 
     const report = await manager.cleanup(id);
     expect(report.outcome).toEqual({
       kind: "refused",
-      reason: { kind: "agent-active", phase: "spawned" },
+      reason: { kind: "agent-active", phase: "running" },
       forceable: false,
     });
     expect(manager.getSpawn(id)).toBeDefined();
@@ -960,7 +967,7 @@ describe("AgentManager fleet routing", () => {
 
     // Revived runs look live to dispatch again.
     expect(manager.getSpawn(id)!.lifecycle).toMatchObject({
-      phase: "spawned",
+      phase: "running",
     });
     expect(shared.store.list(ACTIVE_AGENT_PHASES).map((s) => s.id)).toEqual([
       id,
@@ -1021,7 +1028,7 @@ describe("AgentManager fleet routing", () => {
     await vi.advanceTimersByTimeAsync(0);
     await Promise.resolve();
     await Promise.resolve();
-    expect(spawnedSpawn.lifecycle).toMatchObject({ phase: "spawned" });
+    expect(spawnedSpawn.lifecycle).toMatchObject({ phase: "running" });
 
     manager.dispose();
 
@@ -1032,7 +1039,7 @@ describe("AgentManager fleet routing", () => {
       error: DISPOSE_QUEUED_MESSAGE,
     });
     // Pane belongs to the run: left running.
-    expect(spawnedSpawn.lifecycle).toMatchObject({ phase: "spawned" });
+    expect(spawnedSpawn.lifecycle).toMatchObject({ phase: "running" });
     await expect(spawnedSpawn.execution.promise).resolves.toBe("");
     expect(stopCalls).toEqual([]);
     // Both spawns stay in the store across replacement; only the live one is in flight.
@@ -1040,6 +1047,51 @@ describe("AgentManager fleet routing", () => {
     expect(manager.getSpawn(spawnedId)).toBe(spawnedSpawn);
     expect(manager.listAgents()).toHaveLength(2);
     expect(manager.listAgents(ACTIVE_AGENT_PHASES)).toEqual([spawnedSpawn]);
+  });
+
+  it("counts a run active only once its process is, never while it launches", async () => {
+    const host = {
+      hostAt: async () => ({
+        multiplexer: "herdr",
+        name: "cow-fleet-01234567",
+        paneId: "w1:p1",
+        tabId: "w1:t1",
+        workspaceId: "w1",
+        paneCreated: true,
+      }),
+      start: async () => {},
+      observe: async () => ({ state: "working" }),
+      waitUntilGone: async () => true,
+      release: async () => true,
+    } as unknown as AgentHost;
+    const fake = recordingPools(() => ({
+      kind: "start" as const,
+      reservation: [{ limit: 1, spawned: 0 }],
+    }));
+    const manager = new AgentManager(
+      fake.pools as unknown as ConcurrencyPools,
+      {
+        createHost: () => host,
+        createPane: () => TEST_PANE,
+        createPlacements: () => TEST_PLACEMENTS,
+        createDeliverable: () => new FleetScriptedDeliverable(),
+      },
+    );
+
+    const id = spawnQueued(manager);
+    // Live to every reader — a launch projects `running` — but the process has
+    // not started, so there is no turn for a sweep to watch yet.
+    expect(manager.getSpawn(id)!.lifecycle.phase).toBe("running");
+    expect(manager.isRunActive(id)).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(0);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(manager.isRunActive(id)).toBe(true);
+
+    // An id this session does not track has no process it could vouch for.
+    expect(manager.isRunActive("unknown")).toBe(false);
+    manager.dispose();
   });
 
   it("refuses a handover for an id no session tracks", async () => {

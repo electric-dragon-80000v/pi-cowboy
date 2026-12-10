@@ -1,0 +1,8 @@
+name = "Stall detecting orchestrator"
+display_name = "Stall detecting orchestrator"
+
+# The rest of the cues are inherited from the default orchestrator.
+[cues]
+stalled = '''Agent STALLED — {{task}} has been silent for {{silent_for}} and has not written its result. Check it with cowboy_status first. If the {{multiplexer_id}} skill is installed, use it to investigate further if necessary; if it is not installed, tell the user it is not installed and that having it would help here. Act on the agent based on the instructions you've been given.
+
+Agent ID: {{agent_id}}'''

@@ -54,17 +54,19 @@ import { createLogger } from "../logger.js";
 import { assertNever, errorMessage } from "../utils.js";
 import {
   ACTIVE_AGENT_PHASES,
+  isLivePhase,
   ownerLabel,
   type AgentLifecycleState,
   type AgentSpawn,
+  type LivePhase,
   type OwnershipKind,
 } from "../types.js";
-import type { DeliverableReport } from "../subagent/deliverable.js";
 import type { AgentMultiplexer } from "./agent-host.js";
 import type { AgentSpawnStore } from "./agent-spawn-store.js";
 import {
   markReportDelivered,
   settledWithReport,
+  type OwedReport,
   type ReconciledDelivery,
 } from "./result-reconciliation.js";
 import type { SpawnJournal } from "./spawn-journal.js";
@@ -96,9 +98,7 @@ export interface AdoptSpawnRecordsRequest {
   /** How a restored record is checked. Production always has a multiplexer to ask. */
   readonly verdictOf: VerdictSource;
   /** The report a record's file holds that the parent has not been shown. */
-  readonly owedReport: (
-    record: SpawnRecord,
-  ) => Promise<DeliverableReport | null>;
+  readonly owedReport: (record: SpawnRecord) => Promise<OwedReport>;
   /** A report recovered here, for the caller to deliver once it can. */
   onReportOwed?(delivery: ReconciledDelivery): void;
   /** Where a record that could not be restored is reported. */
@@ -156,7 +156,7 @@ function demoteQueued(record: SpawnRecord, at: number): SpawnRecord {
 }
 
 /** The lifecycle a verifier's `settle` verdict applies to: only an in-flight run is ever asked about. */
-type SpawnedLifecycle = Extract<AgentLifecycleState, { phase: "spawned" }>;
+type LiveLifecycle = Extract<AgentLifecycleState, { phase: LivePhase }>;
 
 /**
  * Record that a run ended while no session was watching. It keeps the start it
@@ -165,7 +165,7 @@ type SpawnedLifecycle = Extract<AgentLifecycleState, { phase: "spawned" }>;
  */
 function settleRecord(
   record: SpawnRecord,
-  lifecycle: SpawnedLifecycle,
+  lifecycle: LiveLifecycle,
   reason: string,
   at: number,
 ): SpawnRecord {
@@ -210,10 +210,10 @@ async function decide(
 }
 
 /** An in-flight record: the one phase whose claim is still a claim. */
-type InFlightRecord = SpawnRecord & { readonly lifecycle: SpawnedLifecycle };
+type InFlightRecord = SpawnRecord & { readonly lifecycle: LiveLifecycle };
 
 function isInFlight(record: SpawnRecord): record is InFlightRecord {
-  return record.lifecycle.phase === "spawned";
+  return isLivePhase(record.lifecycle.phase);
 }
 
 /** An ended record: its outcome is its own answer, but its report may have grown. */
@@ -234,8 +234,9 @@ async function recoverReport(
   request: AdoptSpawnRecordsRequest,
   at: number,
 ): Promise<Restored | null> {
-  const report = await request.owedReport(record);
-  if (report === null) return null;
+  const owed = await request.owedReport(record);
+  if (owed.kind === "none") return null;
+  const report = owed.report;
   return {
     kind: "owned",
     record: settledWithReport(record, report, at),
@@ -252,8 +253,9 @@ async function reconcileSettled(
   record: SettledRecord,
   request: AdoptSpawnRecordsRequest,
 ): Promise<Restored> {
-  const report = await request.owedReport(record);
-  if (report === null) return { kind: "owned", record, writeBack: false };
+  const owed = await request.owedReport(record);
+  if (owed.kind === "none") return { kind: "owned", record, writeBack: false };
+  const report = owed.report;
   return {
     kind: "owned",
     record: markReportDelivered(record, report),

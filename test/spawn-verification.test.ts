@@ -30,12 +30,13 @@ function record(
 ): SpawnRecord {
   const spawn: AgentSpawn = {
     id: "aaaaaaaa",
-    lifecycle: { phase: "spawned", startedAt: 1_700_000_000_000 },
+    lifecycle: { phase: "running", startedAt: 1_700_000_000_000 },
     display: {
       type: "general-purpose",
       description: "task",
       taskSlug: "task",
       orchestration: TEST_ORCHESTRATION,
+      orchestrate: "auto",
     },
     execution: {
       promise: Promise.resolve(""),

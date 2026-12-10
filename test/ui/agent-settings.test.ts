@@ -13,6 +13,10 @@ import type { ConfigStore } from "../../src/config/config-store.js";
 import { probed, unprobed } from "../../src/availability.js";
 import type { HarnessId } from "../../src/agents/harness.js";
 import type { WorktreeMaterialization } from "../../src/spawn/worktree-policy.js";
+import {
+  WATCHDOG_POLLING_OFF,
+  type WatchdogPollingPeriod,
+} from "../../src/config/watchdog-polling.js";
 import { KEY, openMenu, type MenuSession } from "./harness.js";
 import { resetShell, setPi, shellState } from "./shell-mock.js";
 import { createMemoryStore, type MemoryStore } from "./store.js";
@@ -80,6 +84,8 @@ describe("Agent settings — structure", () => {
     expect(rowLabels()).toEqual([
       // Opens on the first selectable row; the leading header is never visited.
       "Default harness",
+      "Watchdog polling period",
+      "Stall threshold",
       "Worktree root",
       "Worktree prefix",
       "Worktree materialization",
@@ -91,6 +97,8 @@ describe("Agent settings — structure", () => {
 
   const rowTable = [
     ["Default harness", "pi"],
+    ["Watchdog polling period", "5s"],
+    ["Stall threshold", "60s"],
     ["Worktree root", "(default)"],
     ["Worktree prefix", "cow-"],
     ["Worktree materialization", "copy-on-write"],
@@ -437,7 +445,7 @@ describe("Agent settings — keyboard navigation", () => {
     session.focus("Default harness");
 
     session.press(KEY.j);
-    expect(session.activeRow()?.label).toBe("Worktree root");
+    expect(session.activeRow()?.label).toBe("Watchdog polling period");
 
     session.press(KEY.k);
     expect(session.activeRow()?.label).toBe("Default harness");
@@ -496,6 +504,108 @@ describe("Agent settings — keys reach the focused control", () => {
       ],
       memory.store,
       "worktree root with j/k",
+    );
+  });
+});
+
+describe("Agent settings — watchdog interval", () => {
+  function openWith(interval: WatchdogPollingPeriod): MenuSession {
+    memory = createMemoryStore({
+      projectStatus: "absent",
+      global: { agent: { watchdogInterval: interval } },
+    });
+    memory.install();
+    return openAgentSettings();
+  }
+
+  it("shows a configured subsecond interval", () => {
+    const session = openWith(0.5);
+
+    session.focus("Watchdog polling period");
+    expect(session.activeRow()?.value).toBe("0.5s");
+  });
+
+  it("reads the setting as off when polling is disabled", () => {
+    const session = openWith(WATCHDOG_POLLING_OFF);
+
+    session.focus("Watchdog polling period");
+    expect(session.activeRow()?.value).toBe("Off");
+  });
+
+  it("writes a subsecond value through the row", async () => {
+    const session = openAgentSettings();
+
+    await walk(
+      session,
+      [
+        { open: "Watchdog polling period" },
+        { fill: "0.5" },
+        { enter: true },
+        {
+          expect: {
+            rows: [["Watchdog polling period", "0.5s"]],
+            store: (store) => expect(store.agent.watchdogInterval).toBe(0.5),
+          },
+        },
+      ],
+      memory.store,
+      "watchdog interval subsecond",
+    );
+  });
+});
+
+describe("Agent settings — stall threshold", () => {
+  it("shows the resolved threshold", () => {
+    memory = createMemoryStore({
+      projectStatus: "absent",
+      global: { agent: { stallThreshold: 10 } },
+    });
+    memory.install();
+
+    const session = openAgentSettings();
+    session.focus("Stall threshold");
+    expect(session.activeRow()?.value).toBe("10s");
+  });
+
+  it("writes a new threshold through the row", async () => {
+    const session = openAgentSettings();
+
+    await walk(
+      session,
+      [
+        { open: "Stall threshold" },
+        { fill: "10" },
+        { enter: true },
+        {
+          expect: {
+            rows: [["Stall threshold", "10s"]],
+            store: (store) => expect(store.agent.stallThreshold).toBe(10),
+          },
+        },
+      ],
+      memory.store,
+      "stall threshold",
+    );
+  });
+
+  it("refuses a threshold under five seconds", async () => {
+    const session = openAgentSettings();
+
+    await walk(
+      session,
+      [
+        { open: "Stall threshold" },
+        { fill: "4" },
+        { enter: true },
+        {
+          expect: {
+            notified: ["must be a number of seconds from 5"],
+            store: (store) => expect(store.agent.stallThreshold).toBe(60),
+          },
+        },
+      ],
+      memory.store,
+      "stall threshold floor",
     );
   });
 });

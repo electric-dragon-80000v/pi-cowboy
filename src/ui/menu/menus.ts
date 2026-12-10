@@ -200,7 +200,7 @@ export function mainLevel(
         flowRow(
           "status",
           "Status",
-          "List spawned, queued and settled agents",
+          "List running, queued and settled agents",
           () => nav.push(agentStatusLevel(ctx)),
         ),
         flowRow("spawn", "Spawn agent", "Manually spawn a new agent", () =>

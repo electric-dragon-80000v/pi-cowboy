@@ -1,7 +1,8 @@
-/** numeric-input-submenu.ts — numeric input (createNumericSubmenu) and plain text input (createInputSubmenu). */
+/** numeric-input-submenu.ts — numeric input (createNumericSubmenu), schema-checked numeric input (createSchemaSubmenu) and plain text input (createInputSubmenu). */
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Input, type Component } from "@earendil-works/pi-tui";
+import { z } from "zod";
 
 import { validateNumeric } from "../helpers.js";
 
@@ -57,6 +58,56 @@ export function createNumericSubmenu(
       }
       options.onValid?.(parsed);
       done(String(parsed));
+    };
+    input.onEscape = () => done();
+    return input;
+  };
+}
+
+/**
+ * Numeric submenu checked by a schema instead of `validateNumeric`, refusing
+ * through ctx.ui.notify like its neighbour. Empty input takes the case the
+ * caller names: refused, or cleared through its own effect.
+ */
+export function createSchemaSubmenu(
+  ctx: ExtensionCommandContext,
+  options: {
+    readonly schema: z.ZodType<number>;
+    /** The clause a refusal names, e.g. "a number of seconds from 0.1 to 86400". */
+    readonly expected: string;
+    readonly onValid: (value: number) => void;
+    /** What empty input means. Each case says what it does, so a caller cannot leave it unstated. */
+    readonly empty:
+      | { readonly kind: "refuse" }
+      | { readonly kind: "clear"; readonly onEmpty: () => void };
+  },
+): (initialValue: string, done: (selectedValue?: string) => void) => Component {
+  const onError = () =>
+    ctx.ui.notify(`Invalid value \u2014 must be ${options.expected}`, "error");
+
+  return (initialValue, done) => {
+    const input = new Input();
+    input.setValue(initialValue);
+    input.onSubmit = (text) => {
+      const trimmed = text.trim();
+      if (trimmed === "") {
+        switch (options.empty.kind) {
+          case "refuse":
+            onError();
+            return;
+          case "clear":
+            options.empty.onEmpty();
+            done("");
+            return;
+        }
+      }
+      const value = Number(trimmed);
+      if (!options.schema.safeParse(value).success) {
+        onError();
+        return;
+      }
+      options.onValid(value);
+      done(trimmed);
     };
     input.onEscape = () => done();
     return input;

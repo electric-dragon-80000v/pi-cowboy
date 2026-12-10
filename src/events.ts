@@ -25,6 +25,7 @@ import type { ExecutionRuntime } from "./agents/execution-runtime.js";
 import { ConcurrencyPools } from "./concurrency-pools.js";
 import { ACTIVE_AGENT_PHASES } from "./types.js";
 import { SpawnCoordinator } from "./spawn/spawn-coordinator.js";
+import { recipientFor } from "./spawn/recipient.js";
 import { toolCallListener } from "./agents/tool-execution.js";
 import { activateExtension, deactivateExtension } from "./registration.js";
 import { startCowSupportProbe } from "./cow-support-launch.js";
@@ -40,8 +41,9 @@ import {
   getIndicatorMount,
   getManagerOrNull,
   getCoordinatorOrNull,
-  getRuntime,
+  getRuntimeOrNull,
   getStore,
+  getWatchdog,
   setSessionCtx,
   setManager,
   setCoordinator,
@@ -69,11 +71,19 @@ function wireManagerAndCoordinator(runtime: ExecutionRuntime): void {
     const coordinator = new SpawnCoordinator(newManager);
     setCoordinator(coordinator);
 
+    // The one place a run's news enters the coordinator: a run whose parent is
+    // not waiting is dropped here, before any announcement can be shaped.
     newManager.setOnComplete((spawn) => {
-      coordinator.onAgentComplete(spawn);
+      const recipient = recipientFor(spawn);
+      if (recipient) coordinator.onAgentComplete(recipient);
     });
     newManager.setOnFollowUp((spawn, deliverable) => {
-      coordinator.onAgentFollowUp(spawn, deliverable);
+      const recipient = recipientFor(spawn);
+      if (recipient) coordinator.onAgentFollowUp(recipient, deliverable);
+    });
+    newManager.setOnPhaseObserved((spawn, phase) => {
+      const recipient = recipientFor(spawn);
+      if (recipient) coordinator.onPhaseObserved(recipient, phase);
     });
   }
 }
@@ -139,8 +149,14 @@ export function setupEventListeners(pi: ExtensionAPI): void {
     // whose pane still works must report on its own, which is the whole reason it
     // was kept. Ended runs get a session too, so a handover, export or steer can
     // still address the id the branch restored. Sends nothing and stops nothing —
-    // this only attaches what the store already records.
+    // it attaches what the store already records, and a restored `blocked` or
+    // `stalled` record goes back to `running` until a sweep reads its pane.
     getManagerOrNull()?.attachSpawns();
+    // Every live run's phase is an observation, and it starts once the runs
+    // above are attached: the sweep reads the store, so it must not run before
+    // the store's records have sessions behind them. No manager means no fleet,
+    // and a sweep that started anyway would have nothing to read.
+    if (getManagerOrNull()) getWatchdog().start();
     // A report recovered from the branch had no coordinator to arrive through
     // until the session was wired: deliver it now, on the ordinary path.
     if (journal) getCoordinatorOrNull()?.deliverReconciled(journal.owedReports);
@@ -181,6 +197,8 @@ export function setupEventListeners(pi: ExtensionAPI): void {
       // clean shell (no manager, no coordinator, no store) to wire its own into.
       // Panes keep running in herdr — they are independent processes; only
       // tracking stops.
+      // First, before the manager below disposes the sessions a sweep writes to.
+      getWatchdog().stop();
       getCoordinatorOrNull()?.dispose();
       setCoordinator(null);
       getStore().dispose();
@@ -211,9 +229,9 @@ export function setupEventListeners(pi: ExtensionAPI): void {
       // this shutdown finishing.
       const dying = plugins;
       plugins = null;
-      const runtime = getRuntime();
+      const runtime = getRuntimeOrNull();
       await dying?.dispose();
-      if (getRuntime() === runtime) setRuntime(null);
+      if (getRuntimeOrNull() === runtime) setRuntime(null);
       // The session's registries are not cleared here: disposal already undid this
       // load's registrations, and the next session_start installs its own.
     },

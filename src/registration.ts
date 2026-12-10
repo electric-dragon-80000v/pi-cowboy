@@ -30,7 +30,7 @@ import {
   beginUiFlow,
   getHarnessModelCatalogOrNull,
   getPiInstance,
-  getRuntime,
+  getRuntimeOrNull,
   getStore,
 } from "./shell.js";
 import { NO_HOST_REASON } from "./host-multiplexer.js";
@@ -72,7 +72,6 @@ function cowboyAgentsSchemaWithTypes(
   return Type.Object(
     {
       agents: Type.Array(params, { minItems: 1 }),
-      run_in_background: CowboyAgentsSchema.properties.run_in_background,
     },
     { additionalProperties: false, required: ["agents"] },
   );
@@ -83,7 +82,7 @@ function cowboyAgentsSchemaWithTypes(
  * asks the caller to leave every optional parameter alone.
  */
 const AGENT_TOOL_DESCRIPTION =
-  "Delegate one or more tasks to agents. Each agent gets a fresh pi process and, by default, an isolated worktree — pass a single-item `agents` array to delegate one task, or several to launch them in one call. Every item in `agents` requires its own short `task_name`; a name used twice in one call is rejected before anything spawns. Each agent is instructed to write its complete final response to a report file when it finishes — do not repeat reporting instructions in the `prompt`. Delegation is NON-BLOCKING by default: the call returns immediately with one agent id per item, and each result is delivered to you as a message when that agent settles — do not poll, do not re-delegate the task, do not duplicate the work. Pass `run_in_background: false` ONLY when `agents` has exactly one item AND you need that result inline in the same turn; a non-background call with multiple items is rejected before anything spawns. Always omit optional parameters the user did not explicitly ask for — `agent_type`, `model`, `harness_type`, and `worktree` each take this session's configured default when unset, so never guess or fill them in on the user's behalf. When an agent settles, the completion message names its branch when it has one and says whether the worktree is kept and why. Merge the settled branch with merge_cowboy_branch when the work is good (or reject it), then call cleanup_cowboy_agent to remove it.";
+  "Delegate one or more tasks to agents. Each agent gets a fresh pi process and, by default, an isolated worktree — pass a single-item `agents` array to delegate one task, or several to launch them in one call. Every item in `agents` requires its own short `task_name`; a name used twice in one call is rejected before anything spawns. Each agent is instructed to write its complete final response to a report file when it finishes — do not repeat reporting instructions in the `prompt`. Delegation is NON-BLOCKING: the call returns immediately with one agent id per item, and each result is delivered to you as a message when that agent settles — do not poll, do not re-delegate the task, do not duplicate the work. Always omit optional parameters the user did not explicitly ask for — `agent_type`, `model`, `harness_type`, and `worktree` each take this session's configured default when unset, so never guess or fill them in on the user's behalf. When an agent settles, the completion message names its branch when it has one and says whether the worktree is kept and why. Merge the settled branch with merge_cowboy_branch when the work is good (or reject it), then call cleanup_cowboy_agent to remove it.";
 
 /** Re-registers the agent tool once the session's agent types are known. */
 export function registerAgentTool(pi: ExtensionAPI): void {
@@ -189,7 +188,7 @@ export function registerCowboyCommand(pi: ExtensionAPI): void {
   // Named cowboy so it never clashes with other subagent extensions' /agents.
   pi.registerCommand(COWBOY_COMMAND, {
     description:
-      "Manage agents: status, spawn, settings. `status` lists spawned, queued and settled agents; `spawn` opens the spawn wizard; `worktree` creates one git worktree with no agent attached to it. `status`, `spawn` and `worktree` also answer to `st`, `sp` and `wt`. `enable`/`disable` load or unload the cowboy tools. Pass `model` (optionally a provider/model-id) to set the model agents use for this session — opens pi's model picker.",
+      "Manage agents: status, spawn, settings. `status` lists running, queued and settled agents; `spawn` opens the spawn wizard; `worktree` creates one git worktree with no agent attached to it. `status`, `spawn` and `worktree` also answer to `st`, `sp` and `wt`. `enable`/`disable` load or unload the cowboy tools. Pass `model` (optionally a provider/model-id) to set the model agents use for this session — opens pi's model picker.",
     getArgumentCompletions: async (prefix: string) =>
       (await import("./ui/menu/model-picker.js")).cowboyCompletions(prefix),
     handler: async (args: string, ctx: ExtensionCommandContext) => {
@@ -208,7 +207,7 @@ export function registerCowboyCommand(pi: ExtensionAPI): void {
         const enable = subcommand === "enable";
         // Enabling is what puts the tools in the active set; with no multiplexer
         // hosting the session there is no pane for them to work in.
-        if (enable && getRuntime() === null) {
+        if (enable && getRuntimeOrNull() === null) {
           ctx.ui.notify(NO_HOST_REASON, "warning");
           return;
         }
@@ -228,7 +227,7 @@ export function registerCowboyCommand(pi: ExtensionAPI): void {
       }
       // Every row below launches or inspects work in the session's panes, so a
       // session nothing hosts (see session-runtime.ts) has nothing to offer.
-      if (getRuntime() === null) {
+      if (getRuntimeOrNull() === null) {
         ctx.ui.notify(NO_HOST_REASON, "warning");
         return;
       }

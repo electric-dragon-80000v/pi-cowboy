@@ -223,7 +223,7 @@ Run `/cowboy` to open the interactive menu, or pass a subcommand directly. See [
 
 ## Tools
 
-Every tool result is marked by how the call ended: `✓` success, `!` refused (nothing failed and nothing changed), `✗` failure. A batch shows the worst outcome among its items. A `cowboy_agent` run sent to the background or waiting in the queue is an acknowledgement and reads as a success; a foreground run (`run_in_background: false`) reads as a success when completed and as a refusal when stopped.
+Every tool result is marked by how the call ended: `✓` success, `!` refused (nothing failed and nothing changed), `✗` failure. A batch shows the worst outcome among its items. A `cowboy_agent` run is always non-blocking: the call returns immediately with one agent id per item, and each result is delivered as a message when that agent settles; a run waiting in the queue is an acknowledgement and reads as a success.
 
 ### `cowboy_agent`
 
@@ -232,7 +232,7 @@ Delegates one or more tasks to cowboy agents. By default, the call returns immed
 | Parameter           | Required | Description                                                                                      |
 | ------------------- | -------- | ------------------------------------------------------------------------------------------------ |
 | `agents[]`          | yes      | One object per task.                                                                             |
-| `run_in_background` | no       | Set to `false` to wait for the result in the same turn. Only allowed when `agents` has one task. |
+
 
 Each item in `agents[]` takes:
 

@@ -81,11 +81,28 @@ export type SettledCueContext = SettledOutcomeFacts &
     multiplexer_id?: string;
   };
 
+/**
+ * A live run that stopped working. The facts are the ones that decide what to
+ * do about it: which run to look at, what it was asked to do, how long it has
+ * been quiet, and the multiplexer whose skill can read its pane.
+ *
+ * `silent_for` is the code's stall threshold rendered for reading, so a cue
+ * names the same duration the watchdog waited without writing a number of its
+ * own.
+ */
+export type StalledCueContext = {
+  agent_id: string;
+  task: string;
+  silent_for: string;
+  multiplexer_id?: string;
+};
+
 /** Event → context, keeping renderCue and validation per-cue typed. */
 export interface CueContextFor {
   spawned: SpawnedCueContext;
   queued: QueuedCueContext;
   settled: SettledCueContext;
+  stalled: StalledCueContext;
 }
 
 // --- Builder inputs ---
@@ -197,6 +214,31 @@ export function settledCueContext(input: {
   };
 }
 
+/** A duration as a person reads it: whole minutes when it divides evenly, seconds otherwise. */
+function durationLabel(ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  const wholeMinutes = seconds % 60 === 0;
+  const count = wholeMinutes ? seconds / 60 : seconds;
+  const unit = wholeMinutes ? "minute" : "second";
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+
+/** Context for the stall notice. */
+export function stalledCueContext(input: {
+  agentId: string;
+  task: string;
+  silentForMs: number;
+  multiplexerId?: string;
+}): StalledCueContext {
+  const { agentId, task, silentForMs, multiplexerId } = input;
+  return {
+    agent_id: agentId,
+    task,
+    silent_for: durationLabel(silentForMs),
+    ...(multiplexerId != null ? { multiplexer_id: multiplexerId } : {}),
+  };
+}
+
 // --- Variable-name sets ---
 //
 // One `-?` projection per cue — never a shared list — so the compiler rejects
@@ -232,6 +274,13 @@ const SETTLED_CUE_VARIABLES: CueVariableNames<SettledCueContext> = {
   multiplexer_id: true,
 };
 
+const STALLED_CUE_VARIABLES: CueVariableNames<StalledCueContext> = {
+  agent_id: true,
+  task: true,
+  silent_for: true,
+  multiplexer_id: true,
+};
+
 /** Variable names the spawned cue may reference. */
 export const spawnedCueVariables = Object.keys(
   SPAWNED_CUE_VARIABLES,
@@ -247,6 +296,11 @@ export const settledCueVariables = Object.keys(
   SETTLED_CUE_VARIABLES,
 ) as readonly (keyof SettledCueContext)[];
 
+/** Variable names the stalled cue may reference. */
+export const stalledCueVariables = Object.keys(
+  STALLED_CUE_VARIABLES,
+) as readonly (keyof StalledCueContext)[];
+
 /** The variable set for one cue event; undefined for a runtime-unknown event. */
 export function cueVariables(event: CueEvent): readonly string[] | undefined {
   switch (event) {
@@ -256,6 +310,8 @@ export function cueVariables(event: CueEvent): readonly string[] | undefined {
       return queuedCueVariables;
     case "settled":
       return settledCueVariables;
+    case "stalled":
+      return stalledCueVariables;
     default:
       return undefined;
   }

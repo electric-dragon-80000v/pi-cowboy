@@ -85,9 +85,11 @@ Opens the `Agent settings` screen, organized into three sections:
 
 ### Spawn defaults
 
-| Row               | What it does                                                                                                                                                                                                                                                                                                   |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Default harness` | Harness used when an agent template omits `harness_type`. Lists all harnesses this machine can launch (built-ins found on `PATH` and registered plugin harnesses) while noting any missing built-ins. See [`agent.harnessType`](Configuration.md#agentharnesstype) and [`harness_type`](Agent%20Templates.md). |
+| Row                       | What it does                                                                                                                                                                                                                                                                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Default harness`         | Harness used when an agent template omits `harness_type`. Lists all harnesses this machine can launch (built-ins found on `PATH` and registered plugin harnesses) while noting any missing built-ins. See [`agent.harnessType`](Configuration.md#agentharnesstype) and [`harness_type`](Agent%20Templates.md). |
+| `Watchdog polling period` | How often live agents' panes are read to keep their reported phase current: `blocked` while an agent waits for you, `stalled` when it has been quiet with no undelivered report for the stall threshold. Blank turns polling off. See [`agent.watchdogInterval`](Configuration.md#agentwatchdoginterval).      |
+| `Stall threshold`         | How long a live agent may look quiet with no undelivered report waiting before it reads as `stalled`, in seconds: at least `5`, `60` by default. A blank value is refused. See [`agent.stallThreshold`](Configuration.md#agentstallthreshold).                                                                 |
 
 Default thinking levels are configured per model in the `Model Settings` screen, as available levels depend on the resolved model.
 

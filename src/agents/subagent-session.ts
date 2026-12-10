@@ -43,11 +43,14 @@ import type {
   PoolReservation,
 } from "../concurrency-pools.js";
 import {
-  DEFAULT_ORCHESTRATE_MODE,
   lifecycleResult,
+  isLivePhase,
   lifecycleStatus,
+  orchestrationOf,
+  withoutCues,
   type AgentLaunchState,
   type AgentSpawn,
+  type LivePhase,
   type ModelChoice,
   type SpawnConfig,
   type StopInitiator,
@@ -96,6 +99,7 @@ import {
   failStart,
   finishSettling,
   handoverRun,
+  observeRunPhase,
   projectLifecycle,
   restoreRun,
   reviveRun,
@@ -149,32 +153,57 @@ export function buildAgentSpawn(
   promise: Promise<string>,
 ): AgentSpawn {
   const { type, options } = args;
-  return {
-    id: "",
-    lifecycle: { phase: "queued", queuedAt: Date.now() },
-    display: {
-      type,
-      description: options.description,
-      taskSlug: options.taskSlug,
-      // Stamped rather than copied, so every spawn's record says whether its
-      // result is delivered inline or announced later. A reader a reload restored
-      // takes that from the record; only this process ever knew the request.
-      invocation: {
-        ...options.invocation,
-        runInBackground: options.isBackground ?? true,
-      },
-      orchestration: options.orchestration,
-      orchestrate: options.orchestrate ?? DEFAULT_ORCHESTRATE_MODE,
-      worktree: options.worktree,
+  const displayBase = {
+    type,
+    description: options.description,
+    taskSlug: options.taskSlug,
+    // Stamped rather than copied, so every spawn's record says whether its
+    // result is delivered inline or announced later. A reader a reload restored
+    // takes that from the record; only this process ever knew the request.
+    invocation: {
+      ...options.invocation,
+      runInBackground: options.isBackground ?? true,
     },
-    execution: {
-      promise,
-      abortController: new AbortController(),
-      host: options.hostRef,
-      modelKey: modelChoiceKey(options.modelChoice),
-      history: [],
-    },
+    worktree: options.worktree,
   };
+  const lifecycle: AgentSpawn["lifecycle"] = {
+    phase: "queued",
+    queuedAt: Date.now(),
+  };
+  const execution: AgentSpawn["execution"] = {
+    promise,
+    abortController: new AbortController(),
+    host: options.hostRef,
+    modelKey: modelChoiceKey(options.modelChoice),
+    history: [],
+  };
+  // The two arms are the two kinds of run: a manual one's display is the
+  // request's cue-less template, so it holds no wording it could announce.
+  const request = options.orchestration;
+  switch (request.mode) {
+    case "manual":
+      return {
+        id: "",
+        lifecycle,
+        execution,
+        display: {
+          ...displayBase,
+          orchestrate: "manual",
+          orchestration: withoutCues(request.template),
+        },
+      };
+    case "auto":
+      return {
+        id: "",
+        lifecycle,
+        execution,
+        display: {
+          ...displayBase,
+          orchestrate: "auto",
+          orchestration: request.template,
+        },
+      };
+  }
 }
 
 /**
@@ -206,8 +235,7 @@ function attachArgs(spawn: AgentSpawn, harness: AnyHarnessId): SpawnArgs {
       spawnId: spawn.id,
       description: spawn.display.description,
       taskSlug: spawn.display.taskSlug,
-      orchestration: spawn.display.orchestration,
-      orchestrate: spawn.display.orchestrate,
+      orchestration: orchestrationOf(spawn),
       worktree: spawn.display.worktree,
       hostRef: spawn.execution.host,
       harness,
@@ -400,7 +428,7 @@ export class SubagentSession {
     const ref = spawn.execution.host;
     // Only a run still in flight needs a pane to reach it. An ended one has no
     // process, so the absence of a ref says nothing about whether it is attachable.
-    if (spawn.lifecycle.phase === "spawned" && ref === undefined) {
+    if (isLivePhase(spawn.lifecycle.phase) && ref === undefined) {
       throw new Error(
         `agent ${spawn.id} is in flight but names no pane, so it cannot be attached`,
       );
@@ -472,6 +500,17 @@ export class SubagentSession {
       (this.run.process.kind === "settling" ||
         this.run.process.kind === "settled")
     );
+  }
+
+  /**
+   * Take the watchdog's reading of this run. The phase is derived state, so it
+   * lands through the one writer like any other move, and a run that is not
+   * active — still launching, already settling, disposed, dropped — takes no
+   * reading.
+   */
+  observePhase(phase: LivePhase): void {
+    const next = observeRunPhase(this.run, phase);
+    if (next !== this.run) this.commit(next);
   }
 
   /**
@@ -1110,8 +1149,8 @@ export class SubagentSession {
           description: options.description,
           ...(continuation === undefined ? {} : { continuation }),
           worktree: options.worktree,
-          agentGuidance: options.orchestration.guidance,
-          orchestrate: options.orchestrate,
+          agentGuidance: options.orchestration.template.guidance,
+          orchestrate: options.orchestration.mode,
         },
       );
       const launch: AgentLaunchState = { resultFile: plan.launch.resultFile };
@@ -1393,7 +1432,7 @@ export class SubagentSession {
     if (settlingRun.shell !== "held" || settlingRun.process.kind !== "settling")
       return;
     // The gate opens once: snapshot the entered run's result before a revive
-    // can re-project the lifecycle to spawned.
+    // can re-project the lifecycle to running.
     const result = lifecycleResult(this.spawn.lifecycle);
     const retention = await this.readWorktreeRetention();
     this.deps.pools.release(this.id);

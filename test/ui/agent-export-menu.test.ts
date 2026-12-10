@@ -36,7 +36,7 @@ const AGENT_ID = "live1234-agent";
 function liveSpawn(): AgentSpawn {
   return {
     id: AGENT_ID,
-    lifecycle: { phase: "spawned", startedAt: Date.now() },
+    lifecycle: { phase: "running", startedAt: Date.now() },
     display: {
       type: "general-purpose",
       description: "Fix the login flow",

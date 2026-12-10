@@ -274,9 +274,10 @@ export class ConcurrencyPools {
     this.queue = [];
   }
 
-  /** 1-based FIFO position of a queued spawn, or 0 when it is not queued. */
-  queuePosition(agentId: string): number {
-    return this.queue.findIndex((entry) => entry.id === agentId) + 1;
+  /** 1-based FIFO position of a queued spawn, or null when it holds no place in the queue. */
+  queuePosition(agentId: string): number | null {
+    const index = this.queue.findIndex((entry) => entry.id === agentId);
+    return index === -1 ? null : index + 1;
   }
 
   // ── Private ──

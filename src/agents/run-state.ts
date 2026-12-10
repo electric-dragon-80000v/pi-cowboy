@@ -11,6 +11,7 @@
 import type {
   AgentLaunchState,
   AgentLifecycleState,
+  LivePhase,
   StopInitiator,
   WorktreeRetentionReason,
 } from "../types.js";
@@ -39,11 +40,21 @@ type RunNeverStartedTerminal =
   | { kind: "stopped"; initiator: StopInitiator }
   | { kind: "failed"; error: string };
 
-/** How far the subagent run itself got. */
+/**
+ * How far the subagent run itself got. An active run also says which live
+ * phase it is in: one `active` kind refined by a field, so the nine
+ * transitions that test the process kind never have to decide what a steer,
+ * a report or a stop does to a blocked run.
+ */
 type ProcessStatus =
   | { kind: "queued"; queuedAt: number }
   | { kind: "launching"; queuedAt: number; startedAt: number }
-  | { kind: "active"; queuedAt: number; startedAt: number }
+  | {
+      kind: "active";
+      queuedAt: number;
+      startedAt: number;
+      phase: LivePhase;
+    }
   | {
       kind: "settling";
       queuedAt: number;
@@ -124,7 +135,24 @@ export function activateRun(state: RunState): RunState {
       kind: "active",
       queuedAt: state.process.queuedAt,
       startedAt: state.process.startedAt,
+      phase: "running",
     },
+    shell: state.shell,
+  };
+}
+
+/**
+ * The watchdog's reading of a live run. Only an active process carries a live
+ * phase: a queued run has no pane to read, and a run past `active` is over.
+ * A reading the run already has is a no-op, so a sweep that finds nothing new
+ * commits nothing.
+ */
+export function observeRunPhase(state: RunState, phase: LivePhase): RunState {
+  if (state.shell === "dropped") return unchanged(state);
+  if (state.process.kind !== "active") return unchanged(state);
+  if (state.process.phase === phase) return unchanged(state);
+  return {
+    process: { ...state.process, phase },
     shell: state.shell,
   };
 }
@@ -260,21 +288,9 @@ export function reviveRun(state: RunState, startedAt: number): RunState {
       kind: "active",
       queuedAt: state.process.queuedAt,
       startedAt,
+      phase: "running",
     },
     shell: state.shell,
-  };
-}
-
-/**
- * A run already in flight when this session met it: an agent a reload restored and
- * verification called live, or one an earlier session of this process left behind.
- * Its process predates this session, so it is active from the first moment and
- * carries the times already recorded — there was never a launch here to wait on.
- */
-export function activeRun(queuedAt: number, startedAt: number): RunState {
-  return {
-    process: { kind: "active", queuedAt, startedAt },
-    shell: "held",
   };
 }
 
@@ -282,8 +298,14 @@ export function activeRun(queuedAt: number, startedAt: number): RunState {
  * The run a recorded lifecycle stands for. Every spawn a session adopts came
  * from a record, so this is the one way an adopted session finds its state: an
  * in-flight run starts active, and an ended one starts with the outcome the
- * record carries. A started run has no recorded queue time, so its start stands
- * in for one — that field is only read on the never-started arm.
+ * record carries.
+ *
+ * A recorded live phase restores as itself: it is the last observation the
+ * previous process made, and the watch replaces it with the first reading the
+ * new one takes.
+ *
+ * A started run has no recorded queue time, so its start stands in for one —
+ * that field is only read on the never-started arm.
  */
 export function restoreRun(
   lifecycle: AgentLifecycleState,
@@ -291,8 +313,20 @@ export function restoreRun(
   switch (lifecycle.phase) {
     case "queued":
       return createRun(lifecycle.queuedAt);
-    case "spawned":
-      return activeRun(lifecycle.startedAt, lifecycle.startedAt);
+    case "running":
+    case "blocked":
+    case "stalled":
+      // The run was in flight before this session met it, so it is active from
+      // its first moment and nothing here waits on a launch.
+      return {
+        process: {
+          kind: "active",
+          queuedAt: lifecycle.startedAt,
+          startedAt: lifecycle.startedAt,
+          phase: lifecycle.phase,
+        },
+        shell: "held",
+      };
     case "settled": {
       const terminal: RunTerminal =
         lifecycle.status === "completed"
@@ -450,9 +484,14 @@ function projectProcess(
     case "queued":
       return { phase: "queued", queuedAt: process.queuedAt };
     case "launching":
+      return {
+        phase: "running",
+        startedAt: process.startedAt,
+        ...(artifacts.launch === undefined ? {} : { launch: artifacts.launch }),
+      };
     case "active":
       return {
-        phase: "spawned",
+        phase: process.phase,
         startedAt: process.startedAt,
         ...(artifacts.launch === undefined ? {} : { launch: artifacts.launch }),
       };

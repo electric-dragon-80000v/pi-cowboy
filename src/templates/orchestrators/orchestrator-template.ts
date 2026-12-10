@@ -13,7 +13,12 @@ import { z } from "zod";
 import { validateCueTemplate } from "./cues.js";
 import type { CueEvent } from "./types.js";
 
-const CUE_EVENTS: readonly CueEvent[] = ["spawned", "queued", "settled"];
+const CUE_EVENTS: readonly CueEvent[] = [
+  "spawned",
+  "queued",
+  "settled",
+  "stalled",
+];
 
 /** The `[cues]` table: strict, and variable-validated per present cue. */
 const CuesSchema = z
@@ -21,6 +26,7 @@ const CuesSchema = z
     spawned: z.string().optional(),
     queued: z.string().optional(),
     settled: z.string().optional(),
+    stalled: z.string().optional(),
   })
   .superRefine((cues, ctx) => {
     for (const event of CUE_EVENTS) {

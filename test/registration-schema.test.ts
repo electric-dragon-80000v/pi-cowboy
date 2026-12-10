@@ -221,9 +221,8 @@ describe("cowboy_agent registration", () => {
     // The subagent is told to write its own deliverable; the orchestrator must not repeat that.
     expect(tool.description).toContain("report file");
     expect(tool.description).toContain("do not repeat reporting instructions");
-    // The cross-field rule: non-background call with multiple items is rejected.
-    expect(tool.description).toContain("run_in_background: false");
-    expect(tool.description).toMatch(/exactly one item/);
+    // Delegation is always non-blocking now.
+    expect(tool.description).toContain("NON-BLOCKING");
   });
 
   it("forbids extra properties at the call level and on each item", () => {

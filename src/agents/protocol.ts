@@ -7,7 +7,7 @@
  * harness (the pi family's credential probe included) and can throw BEFORE
  * the turn provisions a sandbox — an unusable model never leaves a checkout
  * behind, and a duplicate task name is rejected with the existing attempt
- * left spawned. Every turn returns a dual payload — prose `message` plus
+ * left running. Every turn returns a dual payload — prose `message` plus
  * structured `details` — produced together, so one never ships without the
  * other. Shell getters are read at call time, never cached.
  */
@@ -26,6 +26,7 @@ import type {
 } from "../types.js";
 import {
   ACTIVE_AGENT_PHASES,
+  LIVE_AGENT_PHASES,
   hasOutcome,
   isActivePhase,
   lifecycleStartTime,
@@ -224,13 +225,18 @@ export function formatResultContent(spawn: AgentSpawn): string {
   const retention = hasOutcome(lifecycle)
     ? lifecycle.worktreeRetentionReason
     : undefined;
-  const config = spawn.display.orchestration;
   const worktree =
     spawn.display.worktree?.kind === "owned"
       ? spawn.display.worktree
       : undefined;
+  // Only a run that reports has a cue table; a manual run's report is its call's
+  // own result, so nothing of its own is rendered here.
+  const cues =
+    spawn.display.orchestrate === "auto"
+      ? spawn.display.orchestration.cues
+      : {};
   return renderCue(
-    config.cues,
+    cues,
     "settled",
     settledCueContext({
       outcome: settledOutcome(lifecycle),
@@ -255,16 +261,12 @@ export function formatResultContent(spawn: AgentSpawn): string {
 
 /**
  * Per-item input the batch runner feeds to `DelegationProtocol.parse`.
- * `run_in_background` lives at the call level; the batch wrapper threads it
- * through here so a single-item call and a batch item go through the same
- * parse path.
  *
  * The caller may name its own `thinking`. The `_configuredThinking` and
  * `_configuredModel` fields are injected by the `tool_call` listener — never
  * authored by the LLM — so the JSON schema does not name them.
  */
 type PerItemParams = CowboyAgentParams & {
-  run_in_background?: boolean;
   thinking?: string;
   _configuredThinking?: string;
   _configuredModel?: string;
@@ -389,8 +391,9 @@ export class DelegationProtocol {
     // must exist in this repository, and its branch comes from git.
     const worktree = await resolveWorktreeRequest(params.worktree, ctx);
 
-    // Background is the default — delegation never blocks the orchestrator's turn. Only an explicit run_in_background: false opts into foreground.
-    const isBackground = params.run_in_background !== false;
+    // Delegation is always non-blocking: the call returns immediately and the
+    // result is delivered as a message when the agent settles.
+    const isBackground = true;
 
     return new DelegationProtocol({
       ctx,
@@ -430,7 +433,7 @@ export class DelegationProtocol {
       prompt: this.intent.prompt,
       description: this.intent.description,
       taskSlug,
-      orchestration: this.intent.orchestrator,
+      orchestration: { mode: "auto", template: this.intent.orchestrator },
       modelChoice: this.intent.modelChoice,
       requestedHarness: this.intent.requestedHarness,
       fork: this.intent.fork,
@@ -473,16 +476,14 @@ export class DelegationProtocol {
     // The spawn-time cue is gated on the worktree the launch will provision, never on a spawn field: its branch names exactly the ref the orchestrator merges.
     const cueWorktree = worktree;
     if (spawn.lifecycle.phase === "queued") {
-      const spawnedCount = getManager()
-        .listAgents(ACTIVE_AGENT_PHASES)
-        .filter((a) => a.lifecycle.phase === "spawned").length;
+      const runningCount = getManager().listAgents(LIVE_AGENT_PHASES).length;
       const body = renderCue(
         this.intent.orchestrator.cues,
         "queued",
         queuedCueContext({
           agentId,
           worktree: cueWorktree,
-          queueRunning: spawnedCount,
+          queueRunning: runningCount,
         }),
       );
       const details = buildAgentDetails(spawn);
@@ -500,7 +501,7 @@ export class DelegationProtocol {
     );
     const details = buildAgentDetails(spawn);
     details.agentId = agentId;
-    details.status = "spawned";
+    details.status = "running";
     return { message: `[Agent spawned] ${body}`, details };
   }
 
@@ -569,15 +570,8 @@ export async function runDelegationBatch(
   toolCallId: string,
   signal: AbortSignal | undefined,
 ): Promise<DelegationResult> {
-  if (callParams.agents.length > 1 && callParams.run_in_background === false) {
-    throw new Error("run_in_background: false requires exactly one agent");
-  }
-
-  // The call-level blocking flag threads into every per-item parse so the
-  // single-item and batch paths share one validation rule.
   const itemInputs: PerItemParams[] = callParams.agents.map((item) => ({
     ...item,
-    run_in_background: callParams.run_in_background,
   }));
 
   // Every item parses before any item runs, so one bad item fails the whole

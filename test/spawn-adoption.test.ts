@@ -9,6 +9,7 @@ import {
   ALL_AGENT_PHASES,
   ALL_OWNERSHIP_KINDS,
   type AgentSpawn,
+  type AutoRun,
 } from "../src/types.js";
 import { AgentSpawnStore } from "../src/agents/agent-spawn-store.js";
 import {
@@ -25,6 +26,7 @@ import type {
 } from "../src/agents/spawn-record.js";
 import {
   createResultReconciliation,
+  type OwedReport,
   type ReconciledDelivery,
 } from "../src/agents/result-reconciliation.js";
 import type { DeliverableReport } from "../src/subagent/deliverable.js";
@@ -34,12 +36,13 @@ import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
 const TRUSTING = async () => ({ kind: "adopt-live" }) as const;
 
 /** The report source a test uses when the file is not the subject: nothing on disk. */
-const NOTHING_OWED = async () => null;
+const NOTHING_OWED = async () =>
+  ({ kind: "none", reason: "no-words" }) as const;
 
 /** The real watermark rule over a fixed file, for tests about what adoption does with it. */
 function reconciling(
   report: DeliverableReport | null,
-): (record: SpawnRecord) => Promise<DeliverableReport | null> {
+): (record: SpawnRecord) => Promise<OwedReport> {
   const reconciliation = createResultReconciliation({
     read: async () => report,
   });
@@ -50,10 +53,10 @@ function reconciling(
 function spawn(
   id: string,
   lifecycle: AgentSpawn["lifecycle"] = {
-    phase: "spawned",
+    phase: "running",
     startedAt: 1_700_000_000_000,
   },
-): AgentSpawn {
+): AutoRun {
   return {
     id,
     lifecycle,
@@ -62,6 +65,7 @@ function spawn(
       description: `task ${id}`,
       taskSlug: `task-${id}`,
       orchestration: TEST_ORCHESTRATION,
+      orchestrate: "auto",
     },
     execution: {
       promise: Promise.resolve(""),
@@ -137,6 +141,7 @@ describe("a reload: an empty store over a remembered branch", () => {
         description: "fix it",
         taskSlug: "fix-it",
         orchestration: TEST_ORCHESTRATION,
+        orchestrate: "auto",
         worktree: {
           kind: "owned",
           path: "/repo/wt",
@@ -217,7 +222,7 @@ describe("a reload: an empty store over a remembered branch", () => {
       {
         type: "custom",
         customType: "pi-cowboy.spawn-journal",
-        data: { v: 1, kind: "forgotten", spawnId: "aaaaaaaa", at: 2 },
+        data: { v: 2, kind: "forgotten", spawnId: "aaaaaaaa", at: 2 },
       },
     ]);
     const store = new AgentSpawnStore();
@@ -273,7 +278,7 @@ describe("a replacement session: a populated store over a fresh branch", () => {
   });
 
   it("keeps the spawn the process tracks instead of overwriting it from the record", async () => {
-    const live = spawn("aaaaaaaa", { phase: "spawned", startedAt: 9 });
+    const live = spawn("aaaaaaaa", { phase: "running", startedAt: 9 });
     const { journal } = harness([entryFor(spawn("aaaaaaaa"))]);
     const store = new AgentSpawnStore();
     store.add(live);
@@ -302,12 +307,12 @@ describe("hostile input", () => {
         type: "custom",
         customType: "pi-cowboy.spawn-journal",
         data: {
-          v: 1,
+          v: 2,
           kind: "spawn",
           record: {
-            v: 1,
+            v: 2,
             id: "bbbbbbbb",
-            lifecycle: { phase: "spawned", startedAt: 1 },
+            lifecycle: { phase: "running", startedAt: 1 },
             display: null,
             execution: { history: [] },
           },
@@ -359,9 +364,9 @@ describe("hostile input", () => {
 /* ── Verified adoption: the verdict decides what is materialised ────────── */
 
 /** A record's spawn with a pane address: the shape a run in flight has. */
-function liveSpawn(id: string): AgentSpawn {
+function liveSpawn(id: string): AutoRun {
   const base = spawn(id, {
-    phase: "spawned",
+    phase: "running",
     startedAt: 1_700_000_000_000,
     launch: { resultFile: `/staging/pi-cowboy/${id}/result.md` },
   });
@@ -394,7 +399,7 @@ describe("verified adoption", () => {
     });
 
     expect(store.get("aaaaaaaa")?.lifecycle).toMatchObject({
-      phase: "spawned",
+      phase: "running",
       startedAt: 1_700_000_000_000,
     });
     // Restoring a live record publishes nothing: the branch already holds it.
@@ -484,7 +489,10 @@ describe("verified adoption", () => {
   });
 
   it("hands a live run's report to the supervisor watching it", async () => {
-    const owedReport = vi.fn(async () => ({ content: "x", mtime: 1 }));
+    const owedReport = vi.fn(
+      async () =>
+        ({ kind: "owed", report: { content: "x", mtime: 1 } }) as const,
+    );
     const { journal } = harness([entryFor(liveSpawn("aaaaaaaa"))]);
     const store = new AgentSpawnStore();
     await adoptSpawnRecords({
@@ -498,7 +506,7 @@ describe("verified adoption", () => {
     // One delivery, from the pane's watch: reading here would send it twice.
     expect(owedReport).not.toHaveBeenCalled();
     expect(store.get("aaaaaaaa")?.lifecycle).toMatchObject({
-      phase: "spawned",
+      phase: "running",
     });
   });
 
@@ -590,7 +598,7 @@ describe("verified adoption", () => {
 
     expect(store.list()).toEqual([]);
     expect(appended).toEqual([
-      { v: 1, kind: "forgotten", spawnId: "aaaaaaaa", at: 5_000 },
+      { v: 2, kind: "forgotten", spawnId: "aaaaaaaa", at: 5_000 },
     ]);
   });
 
@@ -762,7 +770,9 @@ describe("a record is scoped to the multiplexer that minted it", () => {
     const { journal, appended } = harness([entryFor(record)]);
     const store = new AgentSpawnStore();
     const verdictOf = vi.fn(async () => ({ kind: "adopt-live" }) as const);
-    const owedReport = vi.fn(async () => null);
+    const owedReport = vi.fn(
+      async () => ({ kind: "none", reason: "no-words" }) as const,
+    );
     const notify = vi.fn();
 
     await adoptSpawnRecords({

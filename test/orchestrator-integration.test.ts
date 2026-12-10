@@ -126,7 +126,6 @@ function baseParams(extra?: Record<string, unknown>) {
         ...extra,
       },
     ],
-    run_in_background: true,
   };
 }
 
@@ -135,13 +134,15 @@ function baseSpawn(): AgentSpawn {
   return {
     id: AGENT_ID,
     lifecycle: {
-      phase: "spawned",
+      phase: "running",
       startedAt: 1_700_000_000_000,
     },
     display: {
       type: "general-purpose",
       description: "do the thing",
       taskSlug: "fix-login-flow",
+      orchestrate: "auto",
+      orchestration: DEFAULT_ORCHESTRATORS.default,
     },
     execution: {
       promise: Promise.resolve(""),
@@ -236,9 +237,10 @@ describe("orchestrator default resolution", () => {
     await executeAgentTool("", baseParams(), undefined, undefined, ctx);
 
     expect(spawnMock).toHaveBeenCalledOnce();
-    expect(spawnMock.mock.calls[0]![1].orchestration).toEqual(
-      DEFAULT_ORCHESTRATORS.default,
-    );
+    expect(spawnMock.mock.calls[0]![1].orchestration).toEqual({
+      mode: "auto",
+      template: DEFAULT_ORCHESTRATORS.default,
+    });
   });
 
   it("forwards the resolved template's guidance verbatim, ignoring raw params", async () => {
@@ -262,7 +264,7 @@ describe("orchestrator default resolution", () => {
     );
 
     expect(spawnMock).toHaveBeenCalledOnce();
-    expect(spawnMock.mock.calls[0]![1].orchestration.guidance).toBe(
+    expect(spawnMock.mock.calls[0]![1].orchestration.template.guidance).toBe(
       GUIDED.guidance,
     );
   });
@@ -287,7 +289,7 @@ describe("orchestrator default resolution", () => {
     );
 
     expect(spawnMock).toHaveBeenCalledOnce();
-    expect(spawnMock.mock.calls[0]![1].orchestration.guidance).toBe(
+    expect(spawnMock.mock.calls[0]![1].orchestration.template.guidance).toBe(
       GUIDED.guidance,
     );
   });
@@ -300,7 +302,10 @@ describe("orchestrator default resolution", () => {
     await executeAgentTool("", baseParams(), undefined, undefined, ctx);
 
     expect(spawnMock).toHaveBeenCalledOnce();
-    expect(spawnMock.mock.calls[0]![1].orchestration).toEqual(CUSTOM);
+    expect(spawnMock.mock.calls[0]![1].orchestration).toEqual({
+      mode: "auto",
+      template: CUSTOM,
+    });
   });
 
   it("uses the configured default when the tool passes no orchestrator input", async () => {
@@ -309,9 +314,10 @@ describe("orchestrator default resolution", () => {
 
     await executeAgentTool("", baseParams(), undefined, undefined, ctx);
 
-    expect(spawnMock.mock.calls[0]![1].orchestration).toEqual(
-      DEFAULT_ORCHESTRATORS.default,
-    );
+    expect(spawnMock.mock.calls[0]![1].orchestration).toEqual({
+      mode: "auto",
+      template: DEFAULT_ORCHESTRATORS.default,
+    });
   });
 });
 

@@ -6,10 +6,21 @@
  */
 
 /** Points at which the orchestrator hears about a delegation. */
-export type CueEvent = "spawned" | "queued" | "settled";
+export type CueEvent = "spawned" | "queued" | "settled" | "stalled";
 
-/** One Mustache template per cue event, rendered against that event's context. */
-export type CueTemplates = Record<CueEvent, string>;
+/**
+ * One Mustache template per cue event, rendered against that event's context.
+ *
+ * `stalled` is the one event a template may leave out, and leaving it out is
+ * how a template says it wants no news about a stalled run: nothing is
+ * announced, and the stall is visible only in status and the menu.
+ */
+export type CueTemplates = {
+  spawned: string;
+  queued: string;
+  settled: string;
+  stalled?: string;
+};
 
 /** A named orchestration template: cue wording plus front-facing metadata. */
 export interface OrchestratorConfig {

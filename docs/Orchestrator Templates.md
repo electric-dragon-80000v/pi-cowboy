@@ -3,7 +3,7 @@
 An orchestrator template is a `.toml` file that customizes two things across every agent you spawn:
 
 1. `guidance`: Universal instructions appended verbatim to the end of every spawned agent's system prompt (for example, requiring a code review tool or test suite to run before committing).
-2. `[cues]`: Mustache templates that format the status messages rendered back into the parent session when an agent is `spawned`, `queued`, or `settled`.
+2. `[cues]`: Mustache templates that format the status messages rendered back into the parent session when an agent is `spawned`, `queued`, or `settled`, and — only if you define it — when it is `stalled`.
 
 Here is a minimal orchestrator template that overrides only the `settled` cue:
 
@@ -38,7 +38,7 @@ Templates are matched across directories by `name`, with higher layers overridin
 Every custom orchestrator template starts from the built-in `default` template, so you only need to write the fields you want to change:
 
 - `display_name` and `guidance` are replaced whole by the highest layer that sets them. If a layer omits `guidance`, it inherits the lower layer's `guidance`; setting `guidance = ""` clears it.
-- `[cues]` merge one event at a time (`spawned`, `queued`, `settled`). In the `"review gate"` example above, only `settled` is replaced, while the base template's `spawned` and `queued` cues stay intact.
+- `[cues]` merge one event at a time (`spawned`, `queued`, `settled`, `stalled`). In the `"review gate"` example above, only `settled` is replaced, while the base template's `spawned` and `queued` cues stay intact.
 
 ## Fields
 
@@ -47,17 +47,17 @@ Every custom orchestrator template starts from the built-in `default` template, 
 | `name`         | string (required) | (required)            | Template identifier used in configuration and layer merging.                                                                     |
 | `display_name` | string            | `name` (or inherited) | Label shown in `/cowboy` > `Orchestrator`.                                                                                       |
 | `guidance`     | string            | none                  | Instructions appended verbatim as the final section of every spawned agent's system prompt. Set to `""` to clear inherited text. |
-| `[cues]`       | table             | inherited per event   | Mustache templates for the `spawned`, `queued`, and `settled` events.                                                            |
+| `[cues]`       | table             | inherited per event   | Mustache templates for the `spawned`, `queued`, and `settled` events, plus the optional `stalled` cue.                           |
 
 ## Cues
 
-Each cue (`spawned`, `queued`, and `settled`) is a Mustache template rendered without HTML escaping.
+Each cue (`spawned`, `queued`, `settled`, and `stalled`) is a Mustache template rendered without HTML escaping.
 
 Every cue event provides its own set of allowed variables. Referencing a variable that does not belong to that event (or using Mustache partials like `{{> name}}` or custom delimiters like `{{=<% %>=}}`) causes `pi-cowboy` to reject and skip the file at load time with a warning.
 
-### Worktree variables (all events)
+### Worktree variables (`spawned`, `queued`, `settled`)
 
-All three cue events provide these worktree variables when the agent runs in a worktree. When an agent runs without a worktree, these variables are omitted (rather than set to empty strings), so you can branch on `{{#has_worktree}}...{{/has_worktree}}`:
+These three cue events provide these worktree variables when the agent runs in a worktree. When an agent runs without a worktree, these variables are omitted (rather than set to empty strings), so you can branch on `{{#has_worktree}}...{{/has_worktree}}`:
 
 | Variable          | Description                                     |
 | ----------------- | ----------------------------------------------- |
@@ -94,6 +94,21 @@ Rendered when an agent finishes, fails, or is stopped. Because the completion he
 | `status_note`   | Note appended when an agent was stopped, naming who stopped it and whether it had started.                             |
 | `retention`     | Reason the worktree was kept on disk (present only when the agent has a worktree that holds unmerged/dirty work).      |
 | `process_alive` | `true` when the agent process and its multiplexer pane are still running (present only when the agent has a worktree). |
+
+### `stalled` variables
+
+Rendered when the watchdog finds a live agent that stopped working and has not written its result.
+
+This cue is optional. A template that does not define `stalled` hears nothing when an agent stalls; the state is still visible in `cowboy_status` and the agent menu. The extension ships a template that defines only this cue, `Stall detecting orchestrator`; select it as the default orchestrator, or copy its cue into your own template.
+
+A stall is announced once per episode. The agent is announced again only after it works and then goes quiet again.
+
+| Variable         | Description                                                                                                       |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `agent_id`       | ID of the stalled agent.                                                                                          |
+| `task`           | Task name the agent was spawned with.                                                                             |
+| `silent_for`     | How long the agent has been silent — the configured stall threshold, read as `1 minute`, `90 seconds`, and so on. |
+| `multiplexer_id` | Multiplexer running the agent.                                                                                    |
 
 ## Complete example
 

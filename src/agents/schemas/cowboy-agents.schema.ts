@@ -80,17 +80,13 @@ const CowboyAgentParamsSchema = Type.Object(
 );
 
 /**
- * The call shape: one or more spawns in `agents`, and an optional
- * `run_in_background` flag that applies to every item.
- *
- * The single-item blocking check (`run_in_background: false` requires
- * exactly one item in `agents`) is enforced at the parse layer, not in
- * the schema — see `protocol.ts`.
+ * The call shape: one or more spawns in `agents`. Delegation is always
+ * non-blocking: the call returns immediately with one agent id per item,
+ * and each result is delivered as a message when that agent settles.
  */
 export const CowboyAgentsSchema = Type.Object(
   {
     agents: Type.Array(CowboyAgentParamsSchema, { minItems: 1 }),
-    run_in_background: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false, required: ["agents"] },
 );

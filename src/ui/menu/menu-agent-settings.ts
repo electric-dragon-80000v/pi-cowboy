@@ -35,13 +35,28 @@ import {
   getHarnessType,
   getPiInstance,
   getStore,
+  getWatchdog,
   getWorktreeMaterialization,
 } from "../../shell.js";
 import { refreshCowSupportProbe } from "../../cow-support-launch.js";
+import {
+  PollingPeriodSecondsSchema,
+  STALL_THRESHOLD_EXPECTED,
+  StallThresholdSecondsSchema,
+  WATCHDOG_POLLING_PERIOD_EXPECTED,
+  WATCHDOG_POLLING_OFF,
+  type WatchdogPollingPeriod,
+} from "../../config/watchdog-polling.js";
+import { createSchemaSubmenu } from "./submenus/numeric-input.js";
 import { SettingsListWrapper } from "./wrappers/settings-list.js";
 import { menuSettingsList, MenuSession } from "./menu-session.js";
 import type { MenuLevel } from "./menu-levels.js";
 import { SEPARATOR_ID, buildSettingsListTheme, headerItem } from "./helpers.js";
+
+/** The row's rendering of the polling period: seconds, or `off` when polling is disabled. */
+function watchdogPollingPeriodText(period: WatchdogPollingPeriod): string {
+  return period === WATCHDOG_POLLING_OFF ? "Off" : `${period}s`;
+}
 
 /**
  * The harness row's description. Narrows with the row: an unlaunchable harness is
@@ -84,6 +99,69 @@ export function spawnOptionsLevel(ctx: ExtensionCommandContext): MenuLevel {
         currentValue: getHarnessType(),
         values: offerableHarnesses(),
         description: harnessDescription(getHarnessAvailability()),
+      },
+      {
+        id: "watchdogInterval",
+        label: "Watchdog polling period",
+        currentValue: watchdogPollingPeriodText(store.agent.watchdogInterval),
+        submenu: (_initialValue: string, done: (value?: string) => void) =>
+          createSchemaSubmenu(ctx, {
+            schema: PollingPeriodSecondsSchema,
+            expected: WATCHDOG_POLLING_PERIOD_EXPECTED,
+            onValid: (seconds) => {
+              store.mutate.agent.setWatchdogPollingPeriod(seconds);
+              getWatchdog().rearm();
+              ctx.ui.notify(
+                `Watchdog polling period set to ${seconds}s`,
+                "info",
+              );
+            },
+            empty: {
+              kind: "clear",
+              onEmpty: () => {
+                store.mutate.agent.setWatchdogPollingPeriod(
+                  WATCHDOG_POLLING_OFF,
+                );
+                getWatchdog().rearm();
+                ctx.ui.notify("Watchdog polling off", "info");
+              },
+            },
+          })(
+            store.agent.watchdogInterval === WATCHDOG_POLLING_OFF
+              ? ""
+              : String(store.agent.watchdogInterval),
+            (value) =>
+              done(
+                value === undefined
+                  ? undefined
+                  : watchdogPollingPeriodText(store.agent.watchdogInterval),
+              ),
+          ),
+        description:
+          "How often live agents' panes are read to keep each run's reported phase current. Blank turns polling off.",
+      },
+      {
+        id: "stallThreshold",
+        label: "Stall threshold",
+        currentValue: `${store.agent.stallThreshold}s`,
+        submenu: (_initialValue: string, done: (value?: string) => void) =>
+          createSchemaSubmenu(ctx, {
+            schema: StallThresholdSecondsSchema,
+            expected: STALL_THRESHOLD_EXPECTED,
+            onValid: (seconds) => {
+              store.mutate.agent.setStallThreshold(seconds);
+              ctx.ui.notify(`Stall threshold set to ${seconds}s`, "info");
+            },
+            empty: { kind: "refuse" },
+          })(String(store.agent.stallThreshold), (value) =>
+            done(
+              value === undefined
+                ? undefined
+                : `${store.agent.stallThreshold}s`,
+            ),
+          ),
+        description:
+          "How long a live agent may look quiet with no undelivered report waiting before its phase reads stalled. At least 5 seconds.",
       },
       { id: SEPARATOR_ID, label: " ", currentValue: "" },
       headerItem(theme, "Worktrees"),
@@ -180,6 +258,8 @@ export function spawnOptionsLevel(ctx: ExtensionCommandContext): MenuLevel {
     switch (id) {
       case "worktreeRoot":
       case "worktreePrefix":
+      case "watchdogInterval":
+      case "stallThreshold":
         break;
       case "worktreeMaterialization": {
         const materialization = parseWorktreeMaterialization(newValue);

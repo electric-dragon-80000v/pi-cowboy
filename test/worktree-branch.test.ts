@@ -13,7 +13,7 @@ describe("buildWorktreeBranchSection", () => {
     expect(section).toContain("`cow-fix-login-flow-abc12345`");
     expect(section).toContain("lands on THIS branch");
     expect(section).toContain("Do NOT switch branches");
-    expect(section).toContain("merge_cowboy_branch");
+    expect(section).toContain("Report the branch name in your result file");
   });
 
   it("falls back to the expected branch when detection failed", () => {

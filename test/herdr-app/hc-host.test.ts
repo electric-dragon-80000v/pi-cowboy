@@ -344,7 +344,7 @@ describe("hc host.start", () => {
 });
 
 describe("hc host.observe", () => {
-  it.each(["idle", "working", "blocked", "done"] as const)(
+  it.each(["idle", "working", "blocked", "done", "error"] as const)(
     "reads the agent's own %s status",
     async (status) => {
       const { ref, terminal } = await startedAgent();
@@ -356,13 +356,9 @@ describe("hc host.observe", () => {
     },
   );
 
-  it("answers unknown for an error or a program that reports no status", async () => {
+  it("answers unknown for a program that reports no status", async () => {
     const { ref, terminal } = await startedAgent();
 
-    terminal.status = "error";
-    await expect(runtime().host.observe(ref)).resolves.toEqual({
-      state: "unknown",
-    });
     terminal.status = null;
     await expect(runtime().host.observe(ref)).resolves.toEqual({
       state: "unknown",
@@ -862,23 +858,20 @@ type HcPaneLike = PaneControl & {
 };
 
 describe("hc pane.focusPane", () => {
-  it("writes the focus report as keys, in its own write", async () => {
-    const { ref, terminal } = await startedAgent();
-    const sends = hc.hcCalls("send").length;
-    const sentBefore = terminal.sent.length;
+  it("triggers desktop focus so the terminal reports focus", async () => {
+    const app = new FakeApp(hc);
+    hc.other = app.exec;
+    const { ref } = await startedAgent();
+    const callsBefore = app.calls.length;
 
     await expect(
       focusable(runtime().pane).focusPane(ref.paneId),
     ).resolves.toBeUndefined();
-    expect(hc.hcCalls("keys").at(-1)).toEqual([
-      "keys",
-      "--json",
-      "--",
-      ref.paneId,
-      "esc",
-    ]);
-    expect(hc.hcCalls("send")).toHaveLength(sends);
-    expect(terminal.sent).toHaveLength(sentBefore);
+    const focusCall = app.calls
+      .slice(callsBefore)
+      .find((call) => call.args[0] === "agent.focus");
+    expect(focusCall).toBeDefined();
+    expect(focusCall!.args).toContain(ref.paneId);
   });
 });
 

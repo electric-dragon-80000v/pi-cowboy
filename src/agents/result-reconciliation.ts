@@ -25,6 +25,7 @@
  */
 
 import type { DeliverableReport } from "../subagent/deliverable.js";
+import type { AgentLaunchState } from "../types.js";
 import type { SpawnRecord } from "./spawn-record.js";
 
 /**
@@ -45,14 +46,40 @@ export interface ResultReconciliationDeps {
   read(resultFile: string): Promise<DeliverableReport | null>;
 }
 
+/**
+ * What a record owes the parent. `none` names why there is nothing to deliver,
+ * so "this run never launched" and "the parent already has these words" are not
+ * the same silence.
+ */
+export type OwedReport =
+  | { readonly kind: "owed"; readonly report: DeliverableReport }
+  | {
+      readonly kind: "none";
+      readonly reason: "not-launched" | "no-words" | "delivered";
+    };
+
 export interface ResultReconciliation {
   /** The report on this record's file that the parent has not been shown. */
-  owed(record: SpawnRecord): Promise<DeliverableReport | null>;
+  owed(record: SpawnRecord): Promise<OwedReport>;
 }
 
 /** The launch a record carries, or undefined for a record that never launched. */
 function launchOf(record: SpawnRecord) {
   return "launch" in record.lifecycle ? record.lifecycle.launch : undefined;
+}
+
+/**
+ * Whether this report is one the parent has not been shown: news. A launch with
+ * no watermark has delivered nothing, so whatever its file holds is news. The
+ * file's own stamp is compared against the last delivery, never a clock of the
+ * reader's, so the answer is the same in whichever process reads the record.
+ */
+export function isUndeliveredReport(
+  launch: AgentLaunchState | undefined,
+  report: DeliverableReport,
+): boolean {
+  if (launch?.reportDeliveredAt === undefined) return true;
+  return report.mtime > launch.reportDeliveredAt;
 }
 
 /**
@@ -66,7 +93,7 @@ function alreadyDelivered(
 ): boolean {
   const launch = launchOf(record);
   if (launch?.reportDeliveredAt !== undefined) {
-    return report.mtime <= launch.reportDeliveredAt;
+    return !isUndeliveredReport(launch, report);
   }
   const lifecycle = record.lifecycle;
   return (
@@ -84,10 +111,12 @@ export function createResultReconciliation(
       const launch = launchOf(record);
       // A record written before its run was placed names no file: there is
       // nothing to read.
-      if (launch === undefined) return null;
+      if (launch === undefined) return { kind: "none", reason: "not-launched" };
       const report = await deps.read(launch.resultFile);
-      if (report === null) return null;
-      return alreadyDelivered(record, report) ? null : report;
+      if (report === null) return { kind: "none", reason: "no-words" };
+      return alreadyDelivered(record, report)
+        ? { kind: "none", reason: "delivered" }
+        : { kind: "owed", report };
     },
   };
 }
@@ -123,7 +152,9 @@ export function settledWithReport(
   at: number,
 ): SpawnRecord {
   const lifecycle = record.lifecycle;
-  if (lifecycle.phase !== "spawned") return record;
+  // A report settles a live run, whichever of the two live phases it is in.
+  if (lifecycle.phase === "queued" || lifecycle.phase === "never-started")
+    return record;
   return {
     ...record,
     lifecycle: {

@@ -440,6 +440,7 @@ function settledSpawn(options: {
       description: options.taskSlug,
       taskSlug: options.taskSlug,
       orchestration: TEST_ORCHESTRATION,
+      orchestrate: "auto",
       worktree: options.worktree,
     },
     execution: {

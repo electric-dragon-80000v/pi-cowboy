@@ -48,5 +48,7 @@ export const CONFIG_AGENT_NON_MODEL_KEYS = [
   "worktreeMaterialization",
   "worktreeCheckoutType",
   "handoverMaxExcludedRatio",
+  "watchdogInterval",
+  "stallThreshold",
   "harnessType",
 ];

@@ -11,6 +11,7 @@ import {
 import { buildAgentSpawn } from "../src/agents/subagent-session.js";
 import type { AgentExecutionState, EndedRun } from "../src/types.js";
 import type { AgentHostRef } from "../src/agents/agent-host.js";
+import { TEST_REQUEST } from "./helpers/orchestration.js";
 
 function ref(paneId: string, paneCreated = true): AgentHostRef {
   return {
@@ -78,7 +79,7 @@ describe("buildAgentSpawn", () => {
         ctx: {} as never,
         type: "general-purpose",
         prompt: "do the thing",
-        options: {} as never,
+        options: { orchestration: TEST_REQUEST } as never,
       },
       Promise.resolve(""),
     );

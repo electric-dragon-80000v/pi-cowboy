@@ -146,7 +146,7 @@ describe("executeCleanupAgentTool — an id the store does not track", () => {
         {
           id: "ffffffff",
           display: { type: "general-purpose" },
-          lifecycle: { phase: "spawned" },
+          lifecycle: { phase: "running" },
         } as AgentSpawn,
       ],
     });
@@ -318,8 +318,8 @@ describe("executeCleanupAgentTool — report rendering", () => {
       true,
     ],
     [
-      { kind: "agent-active", phase: "spawned" },
-      `Did not clean up agent ${ID}: the agent is still spawned and has not reported a result — stop it with stop_cowboy_agent, then clean up`,
+      { kind: "agent-active", phase: "running" },
+      `Did not clean up agent ${ID}: the agent is still running and has not reported a result — stop it with stop_cowboy_agent, then clean up`,
       false,
     ],
     [
@@ -542,11 +542,11 @@ describe("executeCleanupAgentTool — batch", () => {
   it("keeps a still-spawned agent's worktree while removing the settled ones", async () => {
     const spawned = trackedReport({
       agentId: OTHER,
-      settlement: { kind: "recorded", phase: "spawned" },
+      settlement: { kind: "recorded", phase: "running" },
       panes: [{ kind: "open", paneId: "w1:p9" }],
       outcome: {
         kind: "refused",
-        reason: { kind: "agent-active", phase: "spawned" },
+        reason: { kind: "agent-active", phase: "running" },
         forceable: false,
       },
       worktree: { kind: "kept", path: OTHER_WT },
@@ -561,7 +561,7 @@ describe("executeCleanupAgentTool — batch", () => {
 
     expect(rendered).toContain(`worktree: removed (${WT_PATH})`);
     expect(rendered).toContain(
-      `Did not clean up agent ${OTHER}: the agent is still spawned and has not reported a result — stop it with stop_cowboy_agent, then clean up`,
+      `Did not clean up agent ${OTHER}: the agent is still running and has not reported a result — stop it with stop_cowboy_agent, then clean up`,
     );
     expect(rendered).toContain(`  worktree: kept (${OTHER_WT})`);
     expect(result.details.agents.map((a) => a.kind)).toEqual([

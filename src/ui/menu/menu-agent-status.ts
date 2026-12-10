@@ -45,7 +45,7 @@ import {
   getHarnessRegistry,
   getManagerOrNull,
   getPiInstance,
-  getRuntime,
+  getRuntimeOrNull,
 } from "../../shell.js";
 import type { Theme } from "../types.js";
 import { asListFields } from "./list-fields.js";
@@ -75,7 +75,7 @@ async function focusHerdrPane(
     ctx.ui.notify("Agent has no herdr pane yet (still queued)", "info");
     return;
   }
-  const runtime = getRuntime();
+  const runtime = getRuntimeOrNull();
   if (!runtime) {
     ctx.ui.notify("Agent runtime is not initialized", "warning");
     return;

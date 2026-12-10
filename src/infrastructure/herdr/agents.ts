@@ -10,6 +10,7 @@
 
 import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { z } from "zod";
 import type { AgentMultiplexerKind } from "../../agents/agent-host.js";
 import { createLogger } from "../../logger.js";
 // isTaskAgentName lives in src/predicates.ts (shared leaf) so this layer never
@@ -56,15 +57,38 @@ const AGENT_COMMAND_TIMEOUT_MS = 15_000;
 
 // --- Types ---
 
-/** Agent state as reported by herdr (`done` is the unseen-background idle state). */
-export type HerdrAgentState =
-  "idle" | "working" | "blocked" | "done" | "unknown";
+/**
+ * Agent state as reported by herdr (`done` is the unseen-background idle state).
+ * `error` is herdr-core's failed-turn status; herdr's own CLI does not report
+ * it today, and a record carrying it is read as the multiplexer's `error`.
+ * The schema is the one definition of the vocabulary and the type is its
+ * inference, so the two cannot disagree.
+ */
+export const HerdrAgentStateSchema = z.enum([
+  "idle",
+  "working",
+  "blocked",
+  "done",
+  "error",
+  "unknown",
+]);
+
+export type HerdrAgentState = z.infer<typeof HerdrAgentStateSchema>;
+
+/**
+ * A record's state as this client read it: one of herdr's words, or
+ * `unparseable` when the record carried no word this client knows. It must not
+ * collapse into herdr's own `unknown` — that word is herdr saying it cannot
+ * tell, while `unparseable` is this client saying it did not understand an
+ * answer it was given.
+ */
+export type HerdrAgentRecordState = HerdrAgentState | "unparseable";
 
 /** Snapshot of one herdr agent (from `herdr agent list`). */
 export interface HerdrAgentInfo {
   /** Custom herdr name, when present. Herdr 0.8.x usually drops it (see `listAgentRecords`). */
   name?: string;
-  state: HerdrAgentState;
+  state: HerdrAgentRecordState;
   /** Workspace containing the agent pane, when available. */
   workspaceId?: string;
   /** Tab containing the agent pane, when available. */
@@ -327,10 +351,15 @@ function parseAgentInfo(entry: unknown): HerdrAgentInfo | undefined {
   const record = entry as Record<string, unknown>;
   const paneId = strField(record, "pane_id");
   if (!paneId) return undefined;
-  const state = strField(record, "agent_status") as HerdrAgentState | undefined;
+  const state = HerdrAgentStateSchema.safeParse(
+    strField(record, "agent_status"),
+  );
   return {
     name: strField(record, "name") ?? strField(record, "agent_name"),
-    state: state ?? "unknown",
+    // Herdr's own words are the only readable states. A word this client does
+    // not know, and a record that carried no word at all, say so as
+    // `unparseable` rather than borrowing `unknown`, which herdr says itself.
+    state: state.success ? state.data : "unparseable",
     workspaceId: strField(record, "workspace_id"),
     tabId: strField(record, "tab_id"),
     cwd: strField(record, "cwd"),

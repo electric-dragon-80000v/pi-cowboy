@@ -50,6 +50,45 @@ export type OrchestrateMode = "auto" | "manual";
 export const DEFAULT_ORCHESTRATE_MODE: OrchestrateMode = "auto";
 
 /**
+ * A template as a manual run carries it: every field but the cue table. The run
+ * was told not to report, so it has no wording for an announcement — and none
+ * for its call's own result either, which is rendered from the template the
+ * caller asked with.
+ */
+export type ManualOrchestration = Omit<OrchestratorConfig, "cues">;
+
+/**
+ * A spawn request: its reporting mode together with the template it carries. The
+ * two travel as one value, so no request can pair a mode with the cues that mode
+ * does not have.
+ */
+export type SpawnOrchestration =
+  | { readonly mode: "auto"; readonly template: OrchestratorConfig }
+  | { readonly mode: "manual"; readonly template: ManualOrchestration };
+
+/** A template stripped of its cue table: what a manual run's spawn holds. */
+export function withoutCues(orchestration: {
+  name: string;
+  displayName?: string;
+  guidance: string;
+}): ManualOrchestration {
+  return {
+    name: orchestration.name,
+    ...(orchestration.displayName === undefined
+      ? {}
+      : { displayName: orchestration.displayName }),
+    guidance: orchestration.guidance,
+  };
+}
+
+/** The request a spawn's own values spell: its mode and the template it captured. */
+export function orchestrationOf(spawn: AgentSpawn): SpawnOrchestration {
+  return spawn.display.orchestrate === "auto"
+    ? { mode: "auto", template: spawn.display.orchestration }
+    : { mode: "manual", template: spawn.display.orchestration };
+}
+
+/**
  * Model specification and associated thinking level for a subagent run.
  *
  * Variants:
@@ -107,7 +146,8 @@ export interface RunTunables {
   fork?: boolean;
 }
 
-export interface AgentSpawn {
+/** What both arms of a spawn carry. */
+interface SpawnCommon {
   id: string;
   /**
    * Which plane the spawn belongs to. Absent means this session created it; a
@@ -116,9 +156,34 @@ export interface AgentSpawn {
    */
   ownership?: OwnershipKind;
   lifecycle: AgentLifecycleState;
-  display: AgentDisplayInfo;
   execution: AgentExecutionState;
 }
+
+/**
+ * A run that reports its own completion: something may be announced after the
+ * call returns, so its template's cue table says how the run ended.
+ */
+export interface AutoRun extends SpawnCommon {
+  display: AgentDisplayInfo & {
+    orchestrate: "auto";
+    /** Captured verbatim at spawn time; every spawn carries a resolved template. */
+    orchestration: OrchestratorConfig;
+  };
+}
+
+/**
+ * A run whose report is written only on request. It has no cue table at all:
+ * nothing after the call's return is announced for it, so there is no wording
+ * for an announcement it could make.
+ */
+export interface ManualRun extends SpawnCommon {
+  display: AgentDisplayInfo & {
+    orchestrate: "manual";
+    orchestration: ManualOrchestration;
+  };
+}
+
+export type AgentSpawn = AutoRun | ManualRun;
 
 export interface EnvInfo {
   isGitRepo: boolean;
@@ -155,18 +220,27 @@ export interface SpawnConfig extends RunTunables {
   projectTrusted?: boolean;
   /** How this run was asked for; persisted with the spawn so a reload reads it back. */
   invocation?: AgentInvocation;
-  /** Captured verbatim at spawn time; every spawn carries a resolved template. */
-  orchestration: OrchestratorConfig;
-  /** The reporting contract; absent means `auto`. */
-  orchestrate?: OrchestrateMode;
+  /** The reporting mode and the template it carries, captured verbatim at spawn time. */
+  orchestration: SpawnOrchestration;
   /** Absent for parent-cwd runs, where the host is created at launch. */
   hostRef?: AgentHostRef;
 }
 
 // --- Sub-object interfaces for decomposed AgentSpawn ---
 
+/**
+ * The word a reader of a run sees. `running`, `blocked` and `stalled` are all
+ * live: the run has a process and no outcome, and the three differ only in what
+ * that process is doing.
+ */
 export type AgentStatus =
-  "queued" | "spawned" | "completed" | "stopped" | "error";
+  | "queued"
+  | "running"
+  | "blocked"
+  | "stalled"
+  | "completed"
+  | "stopped"
+  | "error";
 
 /** Who initiated an agent stop: "user" via the UI, or "agent" via the parent's own interrupt. */
 export type StopInitiator = "user" | "agent";
@@ -194,13 +268,18 @@ type AgentNeverStartedOutcome =
   | { status: "stopped"; completedAt: number; stop: AgentStop };
 
 /**
- * queued → spawned → settled. A run that ends before it ever launches ends
- * `never-started` instead: it has an outcome but no start, so it carries the
- * queue time, never a fabricated start time.
+ * queued → running, blocked or stalled → settled. The three live phases are
+ * different answers to one question: what is this launched run doing? They are
+ * phases rather than flags so that every reader of a live run answers for all
+ * three. A run that ends before it ever launches ends `never-started` instead:
+ * it has an outcome but no start, so it carries the queue time, never a
+ * fabricated start time.
  */
 export type AgentLifecycleState =
   | { phase: "queued"; queuedAt: number }
-  | { phase: "spawned"; startedAt: number; launch?: AgentLaunchState }
+  | { phase: "running"; startedAt: number; launch?: AgentLaunchState }
+  | { phase: "blocked"; startedAt: number; launch?: AgentLaunchState }
+  | { phase: "stalled"; startedAt: number; launch?: AgentLaunchState }
   | ({
       phase: "settled";
       startedAt: number;
@@ -217,22 +296,24 @@ export type AgentLifecycleState =
 export type AgentPhase = AgentLifecycleState["phase"];
 
 /**
- * Whether a run in each phase is over. The one declaration of the lattice:
+ * Whether a run in each phase is terminal. The one declaration of the lattice:
  * `satisfies Record<AgentPhase, boolean>` rejects a phase that is added,
  * renamed, or dropped without an entry here, and the phase lists, the
  * predicates, and every caller that filters spawns all read it.
  */
-const PHASE_IS_OVER = {
+const IS_PHASE_TERMINAL = {
   queued: false,
-  spawned: false,
+  running: false,
+  blocked: false,
+  stalled: false,
   settled: true,
   "never-started": true,
 } as const satisfies Record<AgentPhase, boolean>;
 
 /** The phases the table marks, in declaration order. */
 function phasesWhere(over: boolean): readonly AgentPhase[] {
-  return (Object.keys(PHASE_IS_OVER) as AgentPhase[]).filter(
-    (phase) => PHASE_IS_OVER[phase] === over,
+  return (Object.keys(IS_PHASE_TERMINAL) as AgentPhase[]).filter(
+    (phase) => IS_PHASE_TERMINAL[phase] === over,
   );
 }
 
@@ -250,22 +331,51 @@ export const ALL_AGENT_PHASES = [
 
 /** A phase whose run is still in flight. */
 export type ActivePhase = {
-  [K in AgentPhase]: (typeof PHASE_IS_OVER)[K] extends false ? K : never;
+  [K in AgentPhase]: (typeof IS_PHASE_TERMINAL)[K] extends false ? K : never;
 }[AgentPhase];
 
 /** A phase whose run is over. */
 export type EndedPhase = {
-  [K in AgentPhase]: (typeof PHASE_IS_OVER)[K] extends true ? K : never;
+  [K in AgentPhase]: (typeof IS_PHASE_TERMINAL)[K] extends true ? K : never;
 }[AgentPhase];
 
 /** Whether the run is over. The one membership test; every ended/active check reads it. */
 export function isEndedPhase(phase: AgentPhase): phase is EndedPhase {
-  return PHASE_IS_OVER[phase];
+  return IS_PHASE_TERMINAL[phase];
 }
 
 /** Whether the run is still in flight. */
 export function isActivePhase(phase: AgentPhase): phase is ActivePhase {
-  return !PHASE_IS_OVER[phase];
+  return !IS_PHASE_TERMINAL[phase];
+}
+
+/**
+ * The phases a launched run can be in: every active phase but `queued`, which
+ * has no process yet. Two runs in different live phases are equally in flight —
+ * what differs is what the run is doing, not whether it is over.
+ */
+export type LivePhase = Exclude<ActivePhase, "queued">;
+
+/** The live phases, in declaration order. */
+export const LIVE_AGENT_PHASES: readonly LivePhase[] =
+  ACTIVE_AGENT_PHASES.filter((phase): phase is LivePhase => phase !== "queued");
+
+/** Whether the run has a launched process behind it. */
+export function isLivePhase(phase: AgentPhase): phase is LivePhase {
+  return phase !== "queued" && isActivePhase(phase);
+}
+
+/**
+ * A spawn whose run is live: it has a process, so its start time is recorded and
+ * a watcher has a turn to date its observations from.
+ */
+export type LiveAgentSpawn = AgentSpawn & {
+  readonly lifecycle: Extract<AgentLifecycleState, { phase: LivePhase }>;
+};
+
+/** Whether the spawn's run is live rather than queued or ended. */
+export function isLiveSpawn(spawn: AgentSpawn): spawn is LiveAgentSpawn {
+  return isLivePhase(spawn.lifecycle.phase);
 }
 
 /**
@@ -402,8 +512,12 @@ export function lifecycleStatus(state: AgentLifecycleState): AgentStatus {
   switch (state.phase) {
     case "queued":
       return "queued";
-    case "spawned":
-      return "spawned";
+    case "running":
+      return "running";
+    case "blocked":
+      return "blocked";
+    case "stalled":
+      return "stalled";
     case "settled":
     case "never-started":
       return state.status;
@@ -423,7 +537,9 @@ export function lifecycleStartTime(state: AgentLifecycleState): number {
     case "queued":
     case "never-started":
       return state.queuedAt;
-    case "spawned":
+    case "running":
+    case "blocked":
+    case "stalled":
     case "settled":
       return state.startedAt;
   }
@@ -456,10 +572,8 @@ interface AgentDisplayInfo {
    * key (never more than one live agent per slug). Absent for nameless spawns.
    */
   taskSlug?: string;
-  /** Captured verbatim at spawn time; every spawn carries a resolved template. */
-  orchestration: OrchestratorConfig;
-  /** The spawn's reporting contract; absent reads as `auto`. */
-  orchestrate?: OrchestrateMode;
+  /** The spawn's reporting contract: who writes the report, and when. */
+  orchestrate: OrchestrateMode;
   /** Resolved spawn params, captured for UI display. */
   invocation?: AgentInvocation;
   toolCallId?: string;

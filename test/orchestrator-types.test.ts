@@ -182,7 +182,7 @@ describe("scanAndMergeOrchestrators", () => {
   }
 
   it("scans the extension directory too, and tolerates it being absent", () => {
-    // The extension scan contributes "with code review"; the path must resolve as an absolute directory.
+    // The extension scan contributes the shipped templates; the path must resolve as an absolute directory.
     expect(EXTENSION_ORCHESTRATORS_DIR.endsWith("orchestrators/")).toBe(true);
   });
 
@@ -191,7 +191,11 @@ describe("scanAndMergeOrchestrators", () => {
 
     const { merged } = await scanAndMergeOrchestrators();
 
-    expect([...merged.keys()]).toEqual(["default", "with code review"]);
+    expect([...merged.keys()]).toEqual([
+      "default",
+      "Stall detecting orchestrator",
+      "with code review",
+    ]);
     expect(merged.get("default")?.cues).toEqual(BASE.cues);
   });
 
@@ -255,6 +259,7 @@ describe("scanAndMergeOrchestrators", () => {
 
     expect(notify).toHaveBeenCalledTimes(1);
     expect([...merged.keys()].sort()).toEqual([
+      "Stall detecting orchestrator",
       "default",
       "good",
       "with code review",

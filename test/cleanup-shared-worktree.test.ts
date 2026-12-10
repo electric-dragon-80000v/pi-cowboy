@@ -438,17 +438,25 @@ const P4_ID = "vkq4rec0";
 const P5_ID = "b7q4n9rt";
 const STARTED_AT = 1_700_000_000_000;
 
-function settledSpawn(options: {
+function settledSpawn({
+  id,
+  taskSlug,
+  worktree,
+  host,
+  harness = "pi",
+  phase = "settled",
+}: {
   id: string;
   taskSlug: string;
   worktree: AgentSpawn["display"]["worktree"];
   host: AgentHostRef;
-  phase?: "settled" | "spawned";
+  /** Defaults to an ended run: most cases here are about cleanup after one. */
+  phase?: "settled" | "running";
   harness?: string;
 }): AgentSpawn {
   const lifecycle =
-    options.phase === "spawned"
-      ? ({ phase: "spawned", startedAt: STARTED_AT } as const)
+    phase === "running"
+      ? ({ phase: "running", startedAt: STARTED_AT } as const)
       : ({
           phase: "settled",
           startedAt: STARTED_AT,
@@ -457,19 +465,20 @@ function settledSpawn(options: {
           completedAt: STARTED_AT + 1_000,
         } as const);
   return {
-    id: options.id,
+    id,
     lifecycle,
     display: {
       type: "general-purpose",
-      description: options.taskSlug,
-      taskSlug: options.taskSlug,
+      description: taskSlug,
+      taskSlug,
       orchestration: TEST_ORCHESTRATION,
-      worktree: options.worktree,
+      orchestrate: "auto",
+      worktree,
     },
     execution: {
       history: [],
-      host: options.host,
-      harness: options.harness ?? "pi",
+      host,
+      harness,
       promise: Promise.resolve("done"),
       abortController: new AbortController(),
       spawnCtx: { cwd: "/repo" } as never,
@@ -551,21 +560,21 @@ describe("cleanup of several agents in one extension-owned worktree", () => {
         taskSlug: "event-debug-p3",
         worktree: { kind: "picked", path: checkout, branch: BRANCH },
         host: p3Host,
-        phase: liveId === P3_ID ? "spawned" : "settled",
+        phase: liveId === P3_ID ? "running" : "settled",
       }),
       settledSpawn({
         id: P4_ID,
         taskSlug: "event-debug-p4",
         worktree: { kind: "picked", path: checkout, branch: BRANCH },
         host: p4Host,
-        phase: liveId === P4_ID ? "spawned" : "settled",
+        phase: liveId === P4_ID ? "running" : "settled",
       }),
       settledSpawn({
         id: P5_ID,
         taskSlug: "event-debug-p5",
         worktree: { kind: "picked", path: checkout, branch: BRANCH },
         host: p5Host,
-        phase: liveId === P5_ID ? "spawned" : "settled",
+        phase: liveId === P5_ID ? "running" : "settled",
       }),
     ];
     for (const spawn of [owner, ...siblings]) store().add(spawn);
@@ -794,6 +803,6 @@ describe("cleanup of several agents in one extension-owned worktree", () => {
     expect(fs.existsSync(checkout)).toBe(true);
     expect(world().workspaceIds()).toEqual(["w176"]);
     expect(world().agentPaneIds()).toEqual(["w176:p2", "w176:p3", "w176:p4"]);
-    expect(store().get(P4_ID)?.lifecycle.phase).toBe("spawned");
+    expect(store().get(P4_ID)?.lifecycle.phase).toBe("running");
   });
 });

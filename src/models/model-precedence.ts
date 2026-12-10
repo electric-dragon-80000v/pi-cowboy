@@ -61,6 +61,7 @@ import type {
   SystemPromptMode,
   ThinkingByFamily,
 } from "../agents/types.js";
+import type { WatchdogPollingPeriod } from "../config/watchdog-polling.js";
 import type {
   WorktreeCheckoutType,
   WorktreeMaterialization,
@@ -115,6 +116,10 @@ export interface SubagentsConfig {
     worktreeCheckoutType?: WorktreeCheckoutType;
     /** The share of handover records that may be unreadable before refusal (0 to 1). Global config only. */
     handoverMaxExcludedRatio?: number;
+    /** Seconds between watchdog sweeps over live runs, or `"off"` for no polling. Default: 5. Global config only. */
+    watchdogInterval?: WatchdogPollingPeriod;
+    /** Seconds a run may look quiet before it reads as stalled. From 5; default: 60. Global config only. */
+    stallThreshold?: number;
     /** Harness that agents launch under unless their template sets `harness_type`. Default: "pi". Global config only. */
     harnessType?: AnyHarnessId;
     /**

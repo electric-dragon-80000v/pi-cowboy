@@ -187,7 +187,7 @@ describe("buildSubagentSystemPrompt spawn contract", () => {
     expect(prompt).toContain("## Worktree branch");
     expect(prompt).toContain("`cow-review-a1`");
     expect(prompt).toContain("Do NOT switch branches");
-    expect(prompt).toContain("merge_cowboy_branch");
+    expect(prompt).toContain("Report the branch name in your result file");
   });
 
   it("falls back to the expected branch when detection failed", async () => {

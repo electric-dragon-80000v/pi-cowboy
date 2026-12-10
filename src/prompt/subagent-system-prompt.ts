@@ -205,8 +205,8 @@ export function buildWorktreeBranchSection(
     "## Worktree branch",
     "",
     `You are working in a git worktree on branch \`${name}\`.`,
-    "Every commit you make and every merge you run lands on THIS branch — never on `main` or any other branch.",
-    "Do NOT switch branches and do NOT merge into `main` yourself. Report the branch name in your final response so the orchestrator can merge it with the merge_cowboy_branch tool.",
+    "Every commit you make and every merge you run lands on THIS branch — never on any other branch.",
+    "Do NOT switch branches and do NOT merge into `main` yourself. Report the branch name in your result file.",
   ].join("\n");
 }
 

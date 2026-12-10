@@ -11,6 +11,10 @@ import type { SubagentsConfig } from "../models/model-precedence.js";
 import { DEFAULT_HARNESS, type AnyHarnessId } from "../agents/harness.js";
 import { DEFAULT_MAX_EXCLUDED_RATIO } from "../agents/handover.js";
 import { defaultMultiplexer } from "../agents/multiplexer-registry.js";
+import {
+  DEFAULT_STALL_THRESHOLD_SECONDS,
+  DEFAULT_WATCHDOG_POLLING_PERIOD_SECONDS,
+} from "../agents/watchdog.js";
 import { writeJsonAtomic } from "../json-file.js";
 import { defaultExtensionDir, EXTENSION_NAME } from "../paths.js";
 import { isRecord } from "../predicates.js";
@@ -69,6 +73,8 @@ const DEFAULT_AGENT: SubagentsConfig["agent"] = {
   worktreeMaterialization: DEFAULT_WORKTREE_MATERIALIZATION,
   worktreeCheckoutType: DEFAULT_WORKTREE_CHECKOUT_TYPE,
   handoverMaxExcludedRatio: DEFAULT_MAX_EXCLUDED_RATIO,
+  watchdogInterval: DEFAULT_WATCHDOG_POLLING_PERIOD_SECONDS,
+  stallThreshold: DEFAULT_STALL_THRESHOLD_SECONDS,
   harnessType: DEFAULT_HARNESS,
 };
 

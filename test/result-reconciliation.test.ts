@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentLifecycleState } from "../src/types.js";
 import {
   createResultReconciliation,
+  settledWithReport,
   type ResultReconciliationDeps,
 } from "../src/agents/result-reconciliation.js";
 import type { SpawnRecord } from "../src/agents/spawn-record.js";
@@ -15,7 +16,7 @@ import { TEST_ORCHESTRATION } from "./helpers/orchestration.js";
 /** A record holding one lifecycle, as reconciliation reads it. */
 function record(lifecycle: AgentLifecycleState): SpawnRecord {
   return {
-    v: 1,
+    v: 2,
     id: "aaaaaaaa",
     lifecycle,
     display: {
@@ -34,7 +35,7 @@ function over(answer: ResultReconciliationDeps["read"]) {
 }
 
 const LAUNCHED: AgentLifecycleState = {
-  phase: "spawned",
+  phase: "running",
   startedAt: 1,
   launch: { resultFile: "/staging/aaaaaaaa/result.md", reportDeliveredAt: 10 },
 };
@@ -45,7 +46,10 @@ describe("the report a start owes the parent", () => {
       content: "work",
       mtime: 11,
     })).owed(record(LAUNCHED));
-    expect(report).toEqual({ content: "work", mtime: 11 });
+    expect(report).toEqual({
+      kind: "owed",
+      report: { content: "work", mtime: 11 },
+    });
   });
 
   it("is nothing when the stamp is the delivered one", async () => {
@@ -53,7 +57,7 @@ describe("the report a start owes the parent", () => {
       content: "work",
       mtime: 10,
     })).owed(record(LAUNCHED));
-    expect(report).toBeNull();
+    expect(report).toEqual({ kind: "none", reason: "delivered" });
   });
 
   it("reads nothing for a record that never launched", async () => {
@@ -71,11 +75,14 @@ describe("the report a start owes the parent", () => {
       }),
     );
     expect(read).toBe(0);
-    expect(report).toBeNull();
+    expect(report).toEqual({ kind: "none", reason: "not-launched" });
   });
 
   it("treats an absent file as nothing owed", async () => {
-    expect(await over(async () => null).owed(record(LAUNCHED))).toBeNull();
+    expect(await over(async () => null).owed(record(LAUNCHED))).toEqual({
+      kind: "none",
+      reason: "no-words",
+    });
   });
 
   it("falls back to the recorded settlement for a record written before the stamp", async () => {
@@ -91,11 +98,42 @@ describe("the report a start owes the parent", () => {
       record(settled),
     );
     // The settlement is the record of delivery: its own words are not news.
-    expect(same).toBeNull();
+    expect(same).toEqual({ kind: "none", reason: "delivered" });
 
     const grown = await over(async () => ({ content: "more", mtime: 99 })).owed(
       record(settled),
     );
-    expect(grown).toEqual({ content: "more", mtime: 99 });
+    expect(grown).toEqual({
+      kind: "owed",
+      report: { content: "more", mtime: 99 },
+    });
   });
+});
+
+describe("the settlement a recovered report records", () => {
+  it.each(["running", "stalled"] as const)(
+    "settles a %s run as the completion it was",
+    (phase) => {
+      const live: AgentLifecycleState = {
+        phase,
+        startedAt: 1,
+        launch: { resultFile: "/staging/aaaaaaaa/result.md" },
+      };
+
+      expect(
+        settledWithReport(record(live), { content: "work", mtime: 12 }, 20)
+          .lifecycle,
+      ).toEqual({
+        phase: "settled",
+        startedAt: 1,
+        launch: {
+          resultFile: "/staging/aaaaaaaa/result.md",
+          reportDeliveredAt: 12,
+        },
+        status: "completed",
+        result: "work",
+        completedAt: 20,
+      });
+    },
+  );
 });

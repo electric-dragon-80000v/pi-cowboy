@@ -162,8 +162,23 @@ export interface PaneControl {
 }
 
 export interface HostObservation {
-  /** herdr's own vocabulary. */
-  readonly state: "idle" | "working" | "blocked" | "done" | "unknown";
+  /**
+   * What the hosted process is doing, in the multiplexer's own vocabulary.
+   * `error` is a turn that ended in failure, not the run's outcome: only the
+   * settle path records an outcome, and an errored turn leaves its process in
+   * the pane, where a later turn can still write the report. `unknown` is a pane
+   * the multiplexer cannot read — never evidence of anything. `unparseable` is
+   * a word the multiplexer did report but this client has no meaning for: also
+   * unreadable, but the record carried an answer.
+   */
+  readonly state:
+    | "idle"
+    | "working"
+    | "blocked"
+    | "done"
+    | "error"
+    | "unknown"
+    | "unparseable";
 }
 
 /* ── Placement discovery (the multiplexer's own view of what it owns) ──────────── */

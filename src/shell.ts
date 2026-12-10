@@ -13,6 +13,7 @@ import {
   type Model,
 } from "@earendil-works/pi-ai";
 import type { AgentManager } from "./agents/agent-manager.js";
+import type { Watchdog } from "./agents/watchdog.js";
 import type { ExecutionRuntime } from "./agents/execution-runtime.js";
 import type { AgentConfig } from "./agents/types.js";
 import type { OrchestratorConfig } from "./templates/orchestrators/types.js";
@@ -41,6 +42,7 @@ import { AgentSpawnStore } from "./agents/agent-spawn-store.js";
 import { ConfigStore } from "./config/config-store.js";
 import { IndicatorMount } from "./indicator-mount.js";
 import { SUBAGENT_TOKEN_PREFIX } from "./paths.js";
+import { createSessionWatchdog } from "./watchdog-launch.js";
 
 /** Directories a session's template registries scan; "" leaves that layer off. */
 interface TemplateScanDirs {
@@ -93,6 +95,8 @@ interface Shell {
   pi: ExtensionAPI | null;
   sessionCtx: ExtensionContext | null;
   manager: AgentManager | null;
+  /** The sweep keeping live runs' phases current; started and stopped by each session. */
+  watchdog: Watchdog;
   store: ConfigStore;
   coordinator: SpawnCoordinator | null;
   runtime: ExecutionRuntime | null;
@@ -124,6 +128,11 @@ const shell: Shell = {
   pi: null,
   sessionCtx: null,
   manager: null,
+  watchdog: createSessionWatchdog({
+    manager: getManager,
+    store: () => shell.store,
+    runtime: getRuntime,
+  }),
   store: new ConfigStore(),
   coordinator: null,
   runtime: null,
@@ -142,6 +151,11 @@ const shell: Shell = {
   uiFlows: new WeakMap(),
   menus: new WeakMap(),
 };
+
+// A spawn appearing, moving phase or being dropped re-arms the sweep: with no
+// run whose pane can be read the watchdog arms no timer, so this is what starts
+// it the moment there is a run to watch, and quiets it when the last one ends.
+shell.agentSpawns.onChange(() => shell.watchdog.rearm());
 
 export function getPiInstance(): ExtensionAPI {
   if (shell.pi === null) {
@@ -178,6 +192,14 @@ export function getManagerOrNull(): AgentManager | null {
 
 export function getStore(): ConfigStore {
   return shell.store;
+}
+
+/**
+ * The session's watchdog, for the settings row that changes its interval: the
+ * armed timer carries the old value, so the row re-arms it.
+ */
+export function getWatchdog(): Watchdog {
+  return shell.watchdog;
 }
 
 /**
@@ -398,7 +420,20 @@ export function getHarnessType(): string {
   );
 }
 
-export function getRuntime(): ExecutionRuntime | null {
+/**
+ * The session's runtime. Like `getManager`, a reader that runs only inside a live
+ * session names a read outside one as a bug; lifecycle paths that must degrade
+ * ask `getRuntimeOrNull`.
+ */
+export function getRuntime(): ExecutionRuntime {
+  if (shell.runtime === null) {
+    throw new Error("execution runtime read outside a live session");
+  }
+  return shell.runtime;
+}
+
+/** The runtime when a live session has bound one, for paths that degrade instead of running. */
+export function getRuntimeOrNull(): ExecutionRuntime | null {
   return shell.runtime;
 }
 

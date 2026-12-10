@@ -255,7 +255,7 @@ function handleRecorder(): { handle: OverlayHandle; hidden(): boolean } {
 }
 
 /** A spawned agent of the given phase: only its phase is ever read here. */
-function spawnAgent(id: string, phase: "queued" | "spawned" | "settled"): void {
+function spawnAgent(id: string, phase: "queued" | "running" | "settled"): void {
   const spawns = getAgentSpawns();
   const spawn = {
     id,
@@ -267,7 +267,7 @@ function spawnAgent(id: string, phase: "queued" | "spawned" | "settled"): void {
 
 /** A spawned agent that is executing: one cow in the pasture. */
 function spawnSpawnedPhase(id: string): void {
-  spawnAgent(id, "spawned");
+  spawnAgent(id, "running");
 }
 
 /** Install a store whose grazing setting is `grazing`. */

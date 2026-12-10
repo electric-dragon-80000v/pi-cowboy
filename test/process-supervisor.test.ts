@@ -311,7 +311,7 @@ describe("ProcessSupervisorEngine.adopt", () => {
   it("settles on a report that was already on disk at adopt time", async () => {
     // A run reaches adopt either because a launch is about to replace the file,
     // because a revive deleted it, or because a reload restored a `spawned` record —
-    // and a run only stays `spawned` when nothing settled it. Settlement is what
+    // and a run only stays `running` when nothing settled it. Settlement is what
     // delivers a report, so this file was never handed to a parent.
     const { deliverable, supervisor } = makeFixture({ agent: workingAgent });
     deliverable.report = "the answer nobody saw";

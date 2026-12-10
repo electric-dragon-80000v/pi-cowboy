@@ -8,7 +8,11 @@
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentSpawn, WorktreeRetentionReason } from "../src/types.js";
+import type {
+  AgentPhase,
+  AgentSpawn,
+  WorktreeRetentionReason,
+} from "../src/types.js";
 
 import { executeAgentTool } from "../src/agents/tool-execution.js";
 import { formatResultContent } from "../src/agents/protocol.js";
@@ -121,21 +125,20 @@ const PARAMS = {
       task_name: "fix login",
     },
   ],
-  run_in_background: true,
 };
-
-/** The blocking call shape: one agent, awaited to settlement. */
-const PARAMS_BLOCKING = { agents: PARAMS.agents, run_in_background: false };
 
 let worktreeRoot: string;
 
 /** Serves the queued spawned-count and the spawn-id mint. */
 function managerFor(list: AgentSpawn[]): {
-  listAgents(): AgentSpawn[];
+  listAgents(phases: readonly AgentPhase[]): AgentSpawn[];
   mintSpawnId(): string;
 } {
   return {
-    listAgents: () => list,
+    // Scoped like the real manager: the caller asks by phase, and a listing
+    // that ignored the scope would answer for runs the caller excluded.
+    listAgents: (phases) =>
+      list.filter((spawn) => phases.includes(spawn.lifecycle.phase)),
     mintSpawnId: () => AGENT_ID,
   };
 }
@@ -144,7 +147,7 @@ function baseSpawn(): AgentSpawn {
   return {
     id: AGENT_ID,
     lifecycle: {
-      phase: "spawned",
+      phase: "running",
       startedAt: 1_700_000_000_000,
     },
     display: {
@@ -152,6 +155,7 @@ function baseSpawn(): AgentSpawn {
       description: "do the thing",
       taskSlug: "fix-login-flow",
       orchestration: TEST_ORCHESTRATION,
+      orchestrate: "auto",
     },
     execution: {
       promise: Promise.resolve(""),
@@ -380,31 +384,5 @@ describe("cowboy_agent settled result messages", () => {
     });
 
     expect(formatResultContent(spawn)).toBe("\n\nError: boom");
-  });
-
-  it("headlines a blocking result with the agent id the caller must act on", async () => {
-    // The settled cue names no id, so without this headline the one call shape
-    // that returns its result inline hands back no handle to stop, merge or
-    // clean up with. It is the completion nudge's headline, verbatim.
-    resolveMainCheckoutMock.mockResolvedValue("/work/repo");
-    const spawn = settledCompleted();
-    spawnMock.mockResolvedValue({ agentId: AGENT_ID, spawn });
-
-    const result = await executeAgentTool(
-      "",
-      PARAMS_BLOCKING,
-      undefined,
-      undefined,
-      ctx,
-    );
-
-    expect(result.content[0]!.text).toBe(
-      `[Cowboy agent "general-purpose" ${AGENT_ID} completed]\n\n${RESULT_TEXT}${cleanWorktreeNote(PROCESS_STAY)}`,
-    );
-    // The structured payload carries it too, nested like every other
-    // cowboy_agent return.
-    expect(result.details.agents).toEqual([
-      expect.objectContaining({ agentId: AGENT_ID }),
-    ]);
   });
 });

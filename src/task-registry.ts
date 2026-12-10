@@ -19,7 +19,7 @@ import { isActivePhase, lifecycleStatus, type AgentSpawn } from "./types.js";
 
 export type AdmissionResult =
   | { status: "admitted"; agentId: string }
-  | { status: "queued"; agentId: string; queuePosition: number }
+  | { status: "queued"; agentId: string; queuePosition: number | null }
   | {
       status: "rejected";
       reason: "already_in_flight";
@@ -34,7 +34,7 @@ export interface TaskRegistry {
 
 export type { LiveAttempt } from "./agents/agent-host.js";
 
-/** A live attempt suppressing a new spawn: an in-memory queued/spawned spawn, or one the multiplexer reports. */
+/** A live attempt suppressing a new spawn: an in-memory queued/running spawn, or one the multiplexer reports. */
 type TaskDedup =
   | { kind: "none" }
   | { kind: "spawn"; spawn: AgentSpawn }
@@ -78,7 +78,7 @@ export class TaskAlreadyInFlightError extends Error {
 
 /** Minimal manager surface the registry drives (structural — fakes in tests); never shells out. */
 export interface TaskRegistryDeps {
-  /** All tracked agents; dedup reads the queued/spawned ones. */
+  /** All tracked agents; dedup reads the queued/running ones. */
   listAgents(): AgentSpawn[];
   /** Create the agent spawn and return its id. */
   spawn(type: SubagentType, prompt: string, options: SpawnOptions): string;
@@ -87,7 +87,7 @@ export interface TaskRegistryDeps {
   /** Live attempts the multiplexer reports for a task slug. */
   findTaskAttempts(taskSlug: string): Promise<LiveAttempt[]>;
   /** 1-based FIFO position of a queued spawn, or 0 when it is not queued. */
-  queuePosition(agentId: string): number;
+  queuePosition(agentId: string): number | null;
 }
 
 /** Task identity and admission serialization; pool accounting belongs to ConcurrencyPools. */
@@ -154,7 +154,7 @@ export class HerdrTaskRegistry implements TaskRegistry {
     };
     const agentId = this.deps.spawn(type, prompt, spawnOptions);
 
-    // Phase right after the synchronous spawn tells admitted (spawned) vs queued.
+    // Phase right after the synchronous spawn tells admitted (running) vs queued.
     const spawn = this.deps.getSpawn(agentId);
     if (spawn?.lifecycle.phase === "queued") {
       return {
