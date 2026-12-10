@@ -78,6 +78,7 @@ jobs:
             dist/index.js \
             dist/plugin/index.d.ts \
             agents/explore.toml \
+            orchestrators/stall-detecting-orchestrator.toml \
             README.md \
             LICENSE; do
             printf '%s\n' "$entries" | grep -qxF "$required" || {
@@ -97,7 +98,7 @@ jobs:
             '^docs/.*\.md$' \
             '^docs/assets/logo\.png$' \
             '^docs/assets/logo-pi-package\.png$' \
-            '^orchestrators/'; do
+            '^orchestrators/with-code-review\.toml$'; do
             if printf '%s\n' "$entries" | grep -qE "$forbidden"; then
               echo "tarball should not contain: $(printf '%s\n' "$entries" | grep -E "$forbidden" | head -1)"
               exit 1

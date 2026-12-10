@@ -36,8 +36,7 @@
     "!dist/**/*.js.map",
     "!dist/**/.*",
     "agents/",
-    "orchestrators/",
-    "!orchestrators/with-code-review.toml",
+    "orchestrators/stall-detecting-orchestrator.toml",
     "README.md",
     "LICENSE"
   ],
