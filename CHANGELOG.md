@@ -1,3 +1,10 @@
+## [0.50.2](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.50.1...v0.50.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **menu:** stopping an agent should not close the menu ([4cdb5c0](https://github.com/electric-dragon-80000v/pi-cowboy/commit/4cdb5c0857e5ad4d98a2fe52f914c97f22280c66))
+
 ## [0.50.1](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.50.0...v0.50.1) (2026-12-09)
 
 
