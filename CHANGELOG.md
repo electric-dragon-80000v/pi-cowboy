@@ -1,3 +1,11 @@
+## [0.52.1](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.52.0...v0.52.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **docs:** add Rex support to README.md ([04ddbb6](https://github.com/electric-dragon-80000v/pi-cowboy/commit/04ddbb60cc7f188abf98854eb741c9dda2624f5d))
+* **docs:** readme ([6fc1adf](https://github.com/electric-dragon-80000v/pi-cowboy/commit/6fc1adfcc1c41e06b4cf8ddcfed40ce0446e4a4b))
+
 # [0.52.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.51.0...v0.52.0) (2026-12-10)
 
 
