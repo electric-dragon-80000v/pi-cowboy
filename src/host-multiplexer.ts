@@ -22,6 +22,9 @@ export const HERDR = "herdr";
 /** Herdr App's multiplexer: the terminal core behind Herdr Desktop, and the id its addresses carry. */
 export const HERDR_APP = "herdr-app";
 
+/** Rex's multiplexer: sessions of windows of layers, and the id its addresses carry. */
+export const REX = "rex";
+
 /**
  * Every multiplexer this process can be detected to run inside, in detection order.
  * The union derives from this list, so a member added here is a `HostMultiplexer`
@@ -29,13 +32,21 @@ export const HERDR_APP = "herdr-app";
  * agents/agent-host.ts): the multiplexer a process runs inside is one the extension
  * can register a runtime for.
  */
-export const HOST_MULTIPLEXERS = [HERDR, HERDR_APP] as const;
+export const HOST_MULTIPLEXERS = [HERDR, HERDR_APP, REX] as const;
 
 /** One member of `HOST_MULTIPLEXERS`. */
 export type HostMultiplexer = (typeof HOST_MULTIPLEXERS)[number];
 
 /** The variable herdr sets in every process it starts. */
 const HERDR_ENV_VAR = "HERDR_ENV";
+
+/**
+ * The variables Rex sets in every terminal it starts: the session the terminal
+ * belongs to, and the terminal's own block. Detection needs both — a session id
+ * alone names nothing this process can be placed in.
+ */
+const REX_SESSION_VAR = "REX_SESSION";
+const REX_BLOCK_VAR = "REX_BLOCK";
 
 /** The variable Herdr App's terminal core sets in every terminal it runs: that terminal's own address. */
 const HC_TERMINAL_ID_VAR = "HC_TERMINAL_ID";
@@ -46,6 +57,12 @@ export function hcTerminalId(
 ): string | undefined {
   const value = env[HC_TERMINAL_ID_VAR];
   return value === undefined || value === "" ? undefined : value;
+}
+
+/** Whether an environment variable Rex sets carries a value, not merely a name. */
+function rexMark(name: string): boolean {
+  const value = process.env[name];
+  return value !== undefined && value !== "";
 }
 
 /**
@@ -63,6 +80,12 @@ function isHosting(multiplexer: HostMultiplexer): boolean {
       // the herdr session is the nearer host: its panes stay filed under the
       // session rather than under the desktop terminal beneath it.
       return process.env[HERDR_ENV_VAR] !== "1" && hcTerminalId() !== undefined;
+    case REX:
+      // Rex runs a terminal in a session, and both ids are what a placement needs:
+      // the session to create a layer in and the block whose window it joins.
+      // Rex is listed last, so a terminal nested inside another multiplexer's
+      // terminal resolves to the nearer host, as herdr-app does above.
+      return rexMark(REX_SESSION_VAR) && rexMark(REX_BLOCK_VAR);
     default:
       return assertNever(multiplexer);
   }
@@ -89,4 +112,4 @@ export function getHostMultiplexer(): HostMultiplexer | undefined {
  * reason.
  */
 export const NO_HOST_REASON =
-  "Warning: pi-cowboy is disabled. Run pi inside herdr or Herdr App (or a compatible multiplexer plugin you have installed)";
+  "Warning: pi-cowboy is disabled. Run pi inside herdr, Herdr App or Rex (or a compatible multiplexer plugin you have installed)";

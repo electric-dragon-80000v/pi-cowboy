@@ -23,10 +23,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createHcRuntime } from "../infrastructure/herdr-app-host.js";
 import { createHerdrRuntime } from "../infrastructure/herdr-host.js";
+import { createRexRuntime } from "../infrastructure/rex-host.js";
 import {
   HERDR,
   HERDR_APP,
   HOST_MULTIPLEXERS,
+  REX,
   getHostMultiplexer,
   multiplexerHosts,
   type HostMultiplexer,
@@ -53,6 +55,7 @@ const BUILTIN_RUNTIMES: Record<
 > = {
   [HERDR]: createHerdrRuntime,
   [HERDR_APP]: createHcRuntime,
+  [REX]: createRexRuntime,
 };
 
 /** Whether an id is a built-in multiplexer's, which no plugin may claim or replace. */

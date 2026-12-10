@@ -1,18 +1,18 @@
 /**
- * opencode.test.ts — what this plugin lays over opencode: a steer that pastes
- * into the agent in the terminal's foreground instead of asking the agent
+ * opencode-steering.test.ts — what this layer lays over opencode: a steer that
+ * writes into the agent in the pane's foreground instead of asking the agent
  * surface.
  *
- * opencode reports no OSC 7501 status to hc, so the agent surface refuses it;
- * the paste path is the one that delivers.
+ * opencode reports no OSC 7501 status, so the agent surface refuses it; the
+ * write path is the one that delivers, and the pane's own foreground identity
+ * is what keeps it safe.
  */
 
 import { describe, expect, it, vi } from "vitest";
-import type { DeliverOutcome } from "../../src/agents/agent-host.js";
-import type { HarnessLayer } from "../../src/agents/harness/harness-decoration.js";
-import type { HcPane } from "../../src/infrastructure/herdr-app-host.js";
-import { HERDR_APP } from "../../src/host-multiplexer.js";
-import { opencodePaneSteering } from "../../src/infrastructure/herdr-app-opencode.js";
+import type { DeliverOutcome, PaneControl } from "../src/agents/agent-host.js";
+import type { HarnessLayer } from "../src/agents/harness/harness-decoration.js";
+import { HERDR_APP, REX } from "../src/host-multiplexer.js";
+import { opencodePaneSteering } from "../src/infrastructure/opencode-steering.js";
 
 type SteerRequest = Parameters<NonNullable<HarnessLayer["steer"]>>[0];
 type SteerNext = Parameters<NonNullable<HarnessLayer["steer"]>>[1];
@@ -25,17 +25,14 @@ function steer(): NonNullable<HarnessLayer["steer"]> {
   return declared;
 }
 
-/** A pane as this plugin builds it, recording the writes a steer makes. */
-function hcPane(overrides: Partial<HcPane> = {}) {
+/** A pane as a runtime builds it, recording the writes a steer makes. */
+function paneOf(kind: string, overrides: Partial<PaneControl> = {}) {
   const writes: string[] = [];
-  const pane: HcPane = {
-    kind: HERDR_APP,
+  const pane: PaneControl = {
+    kind,
     run: async () => {},
     sendKeys: async () => {},
     waitForOutput: async () => {},
-    focusPane: async (paneId) => {
-      writes.push(`focus ${paneId}`);
-    },
     foregroundPid: async () => 4242,
     submit: async (paneId, text, pid) => {
       writes.push(`submit ${paneId} ${pid} ${text}`);
@@ -45,7 +42,10 @@ function hcPane(overrides: Partial<HcPane> = {}) {
   return { pane, writes };
 }
 
-function request(pane: HcPane, message = "tighten the loop"): SteerRequest {
+function request(
+  pane: PaneControl,
+  message = "tighten the loop",
+): SteerRequest {
   return {
     pi: {} as never,
     pane,
@@ -71,18 +71,24 @@ describe("opencode's pane steering", () => {
     expect(Object.keys(opencodePaneSteering())).toEqual(["steer"]);
   });
 
-  it("pastes the message and its Enter into the agent in the foreground", async () => {
-    const { pane, writes } = hcPane();
-    const next = fallback();
+  it.each([
+    ["herdr-app", HERDR_APP],
+    ["rex", REX],
+  ])(
+    "writes the message and its Enter through a %s pane",
+    async (_label, kind) => {
+      const { pane, writes } = paneOf(kind);
+      const next = fallback();
 
-    await expect(steer()(request(pane), next)).resolves.toEqual(SUBMITTED);
+      await expect(steer()(request(pane), next)).resolves.toEqual(SUBMITTED);
 
-    expect(writes).toEqual(["submit t7 4242 tighten the loop"]);
-    expect(next).not.toHaveBeenCalled();
-  });
+      expect(writes).toEqual(["submit t7 4242 tighten the loop"]);
+      expect(next).not.toHaveBeenCalled();
+    },
+  );
 
-  it("leaves another multiplexer to the base's own steer", async () => {
-    const { pane, writes } = hcPane({ kind: "herdr" });
+  it("leaves a pane that cannot name the process in front to the base's steer", async () => {
+    const { pane, writes } = paneOf("herdr", { foregroundPid: undefined });
     const next = fallback();
 
     await expect(steer()(request(pane), next)).resolves.toEqual(SUBMITTED);
@@ -91,8 +97,8 @@ describe("opencode's pane steering", () => {
     expect(writes).toEqual([]);
   });
 
-  it("leaves a pane with no paste surface to the base's own steer", async () => {
-    const { pane } = hcPane({ submit: undefined });
+  it("leaves a pane with no checked write to the base's steer", async () => {
+    const { pane } = paneOf("herdr", { submit: undefined });
     const next = fallback();
 
     await steer()(request(pane), next);
@@ -101,7 +107,9 @@ describe("opencode's pane steering", () => {
   });
 
   it("types nothing at a shell prompt", async () => {
-    const { pane, writes } = hcPane({ foregroundPid: async () => undefined });
+    const { pane, writes } = paneOf(HERDR_APP, {
+      foregroundPid: async () => undefined,
+    });
 
     const outcome = await steer()(request(pane), fallback());
 
@@ -112,8 +120,8 @@ describe("opencode's pane steering", () => {
     expect(writes).toEqual([]);
   });
 
-  it("reports a terminal it could not read", async () => {
-    const { pane } = hcPane({
+  it("reports a pane it could not read", async () => {
+    const { pane } = paneOf(HERDR_APP, {
       foregroundPid: async () => {
         throw new Error("hc timed out");
       },
@@ -124,13 +132,13 @@ describe("opencode's pane steering", () => {
     expect(outcome).toEqual({
       kind: "not-submitted",
       detail: expect.stringMatching(
-        /could not read terminal t7 \(hc timed out\)/,
+        /could not read the program in front of t7 \(hc timed out\)/,
       ),
     });
   });
 
-  it("reports a paste the terminal did not take", async () => {
-    const { pane } = hcPane({
+  it("reports a write the pane did not take", async () => {
+    const { pane } = paneOf(HERDR_APP, {
       submit: async () => {
         throw new Error("no such terminal");
       },

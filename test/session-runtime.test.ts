@@ -124,10 +124,12 @@ beforeEach(() => {
   made.push(dir);
   process.env.PATH = dir;
   // A hosted session by default: the cases about the host answer override this.
-  // The terminal address is cleared so the herdr-app built-in cannot claim a
-  // case that means to have no host, however this suite itself is running.
+  // Every other built-in's marks are cleared, so none of them can claim a case
+  // that means to have no host, however this suite itself is running.
   vi.stubEnv("HERDR_ENV", "1");
   vi.stubEnv("HC_TERMINAL_ID", "");
+  vi.stubEnv("REX_SESSION", "");
+  vi.stubEnv("REX_BLOCK", "");
   shellState.runtime = undefined;
   plugin.multiplexerId = undefined;
   plugin.multiplexerHosts = true;

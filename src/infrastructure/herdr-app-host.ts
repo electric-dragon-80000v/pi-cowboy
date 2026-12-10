@@ -45,7 +45,7 @@ import {
 } from "../predicates.js";
 import { errorMessage, sleep } from "../utils.js";
 import { removeGitWorktree } from "./git/git-worktree.js";
-import { opencodePaneSteering } from "./herdr-app-opencode.js";
+import { opencodePaneSteering } from "./opencode-steering.js";
 import {
   HcTerminals,
   shellInForeground,
@@ -1274,6 +1274,7 @@ function createHcPane(core: HcRuntimeCore): HcPane {
 function createHcPlacements(core: HcRuntimeCore): PlacementCatalog {
   return {
     multiplexer: HERDR_APP,
+    sharedWorkspaces: true,
     canonicalizePath: canonical,
     listWorktrees: async (): Promise<PlacementWorktree[]> => {
       const seen = new Map<string, PlacementWorktree>();

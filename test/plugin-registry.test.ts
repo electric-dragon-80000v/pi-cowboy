@@ -66,11 +66,13 @@ let harnesses: HarnessRegistry;
 let multiplexers: MultiplexerRegistry;
 
 beforeEach(() => {
-  // Detection is environment-only, and the suite may itself run inside herdr or
-  // a Herdr App terminal: both marks are cleared so the built-ins answer for no
-  // host, and a case that needs one states it.
+  // Detection is environment-only, and the suite may itself run inside herdr, a
+  // Herdr App terminal or Rex: every mark is cleared so the built-ins answer for
+  // no host, and a case that needs one states it.
   vi.stubEnv("HERDR_ENV", "");
   vi.stubEnv("HC_TERMINAL_ID", "");
+  vi.stubEnv("REX_SESSION", "");
+  vi.stubEnv("REX_BLOCK", "");
   harnesses = createHarnessRegistry();
   multiplexers = createMultiplexerRegistry();
   harnesses.register(pluginHarness(PROVABLE_ID, { status: "available" }));

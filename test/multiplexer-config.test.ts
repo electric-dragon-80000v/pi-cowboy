@@ -15,11 +15,14 @@ import {
 import { mergeDefaults } from "../src/config/config-io.js";
 import { validateRawLayer } from "../src/config/config-validation.js";
 
-// Detection is environment-only, and the suite may itself run inside herdr or a
-// Herdr App terminal: both marks are cleared so a case states the host it means.
+// Detection is environment-only, and the suite may itself run inside herdr, a
+// Herdr App terminal or Rex: every mark is cleared so a case states the host it
+// means.
 beforeEach(() => {
   vi.stubEnv("HERDR_ENV", "");
   vi.stubEnv("HC_TERMINAL_ID", "");
+  vi.stubEnv("REX_SESSION", "");
+  vi.stubEnv("REX_BLOCK", "");
 });
 
 afterEach(() => {

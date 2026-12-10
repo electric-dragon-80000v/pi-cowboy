@@ -4,12 +4,21 @@
  * restores it; "not hosted at all" must stay distinct from "hosted by herdr".
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getHostMultiplexer,
   multiplexerHosts,
   type HostMultiplexer,
 } from "../src/host-multiplexer.js";
+
+// The suite may itself run inside Rex: its marks are cleared so a case states
+// the host it means.
+beforeEach(() => {
+  vi.stubEnv("HERDR_ENV", "");
+  vi.stubEnv("HC_TERMINAL_ID", "");
+  vi.stubEnv("REX_SESSION", "");
+  vi.stubEnv("REX_BLOCK", "");
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -29,6 +38,21 @@ describe("getHostMultiplexer", () => {
     vi.stubEnv("HC_TERMINAL_ID", "");
 
     expect(getHostMultiplexer()).toBeUndefined();
+  });
+
+  it("answers rex for a terminal Rex started", () => {
+    vi.stubEnv("REX_SESSION", "session:s1");
+    vi.stubEnv("REX_BLOCK", "block:b1");
+
+    expect(getHostMultiplexer()).toBe("rex");
+  });
+
+  it("answers the nearer host when Rex runs another multiplexer's terminal", () => {
+    vi.stubEnv("REX_SESSION", "session:s1");
+    vi.stubEnv("REX_BLOCK", "block:b1");
+    vi.stubEnv("HC_TERMINAL_ID", "t7");
+
+    expect(getHostMultiplexer()).toBe("herdr-app");
   });
 
   it("answers undefined for a marker that is not the value herdr sets", () => {

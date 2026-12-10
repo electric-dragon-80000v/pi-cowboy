@@ -228,9 +228,10 @@ Sets the terminal multiplexer used to host subagent panes, specified by ID. This
 
 - `herdr` (default): The built-in multiplexer running over the multiplexer CLI.
 - `herdr-app`: The built-in multiplexer for Herdr App, running terminals over the `hc` CLI and their spaces over the `herdr-app` CLI.
+- `rex`: The built-in multiplexer for Rex, running terminals over the `rex` CLI and its layers over the session server.
 - Any other ID: A custom multiplexer registered by a Pi package through the `pi-cowboy/plugin` contract (see [Plugins](Plugins.md)).
 
-`pi-cowboy` requires a registered multiplexer that detects the current environment. If the configured `multiplexer` is unregistered or fails to detect the environment, `pi-cowboy` falls back to the first registered multiplexer whose environment check succeeds (`herdr` first, then `herdr-app`, followed by plugin multiplexers in package-name order). If no registered multiplexer detects the environment, the extension loads its plugins but remains inactive, reporting that it cannot launch panes. Registering a plugin multiplexer allows `pi-cowboy` to operate inside terminal multiplexers other than herdr.
+`pi-cowboy` requires a registered multiplexer that detects the current environment. If the configured `multiplexer` is unregistered or fails to detect the environment, `pi-cowboy` falls back to the first registered multiplexer whose environment check succeeds (`herdr` first, then `herdr-app`, then `rex`, followed by plugin multiplexers in package-name order). If no registered multiplexer detects the environment, the extension loads its plugins but remains inactive, reporting that it cannot launch panes. Registering a plugin multiplexer allows `pi-cowboy` to operate inside terminal multiplexers other than herdr.
 
 ## `harness`
 

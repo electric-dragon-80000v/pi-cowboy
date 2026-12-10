@@ -426,6 +426,10 @@ async function spaceOccupancy(
   if (plan.kind !== "worktree") return { kind: "exclusive" };
   const target = workspaceRemovalTarget(plan.worktree, address);
   if (target === undefined) return { kind: "exclusive" };
+  // A multiplexer whose workspaces are per-placement (Rex layers) never shares
+  // one, so there is nothing to scan and no sibling to protect; skipping also
+  // avoids refusing cleanup on a transient read failure.
+  if (!(assets.sharedWorkspaces ?? true)) return { kind: "exclusive" };
   try {
     const tenants = await assets.otherTenants(
       {

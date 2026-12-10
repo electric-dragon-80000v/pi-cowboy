@@ -100,6 +100,13 @@ export interface PaneControl {
    */
   sendKeys(paneId: string, keys: readonly string[]): Promise<void>;
   /**
+   * The pid a write would reach: the pane's foreground program, or undefined
+   * while the pane's shell is in front. `submit` takes the id it is about to
+   * write to, and a harness that steers through `submit` reads it here first.
+   * Absent when the multiplexer cannot name the program in front.
+   */
+  foregroundPid?(paneId: string): Promise<number | undefined>;
+  /**
    * Submit a message to the agent the multiplexer recognizes in this pane. The
    * agent surface, not the pane surface: a target that hosts no agent, or one
    * waiting on an approval, is refused rather than typed at, and the text and
@@ -225,6 +232,13 @@ export interface PlacementRecord {
 export interface PlacementCatalog {
   /** The multiplexer these placements belong to; the value a persisted address records. */
   readonly multiplexer: AgentMultiplexer;
+  /**
+   * Whether this multiplexer's workspaces can host more than one placement at a
+   * time (herdr tabs share a workspace). When false, a workspace is per-placement
+   * (Rex layers), so occupancy scans and workspace-id refreshes do not apply.
+   * Defaults to true when omitted (herdr-style).
+   */
+  readonly sharedWorkspaces?: boolean;
   /**
    * Canonicalize a path the way this multiplexer spells its placements, so a caller
    * can compare a path it holds with one the catalog reported.

@@ -623,6 +623,7 @@ function createHerdrPlacements(
 ): PlacementCatalog {
   return {
     multiplexer,
+    sharedWorkspaces: true,
     canonicalizePath: (value) => normalizeHerdrPath(value),
     listWorktrees: async () =>
       (await listWorktrees(pi)).map((entry) => ({

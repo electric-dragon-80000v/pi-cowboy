@@ -165,6 +165,8 @@ export interface AgentAssets extends CleanupDeps {
    * agent-cleanup.ts); reading any other plane's pane is refused as unreadable.
    */
   multiplexer: AgentMultiplexer;
+  /** Whether this multiplexer's workspaces can host more than one placement. */
+  sharedWorkspaces?: boolean;
   /** Run's deliverable, derived from the id alone without probing the run; reported, never deleted. */
   deliverable: (id: string) => RecoveredDeliverable;
   /** Locate one agent's artifacts (hint, else discovery); never stops anything — the pane is an address, not a process. */
@@ -188,6 +190,8 @@ export interface AgentAssetsDeps extends CleanupDeps {
    * so an address built here is this plane's while a located one need not be.
    */
   multiplexer: AgentMultiplexer;
+  /** Whether this multiplexer's workspaces can host more than one placement. */
+  sharedWorkspaces?: boolean;
   /** Canonicalize a path the way the multiplexer spells its placements (see PlacementCatalog). */
   canonicalizePath: (value: string) => string;
   /** Run's deliverable and whether it exists. */
@@ -388,7 +392,14 @@ export function createAgentAssets(deps: AgentAssetsDeps): AgentAssets {
       // registry answers for this plane only, so it refreshes an address spelled
       // here and never re-labels another plane's workspace with one of its ids.
       const entry = matchWorktree(entries, worktreePath, deps.canonicalizePath);
-      if (entry !== undefined) workspaceId = entry.workspaceId;
+      if (entry !== undefined && (deps.sharedWorkspaces ?? true)) {
+        // A multiplexer that associates worktrees with workspaces (herdr,
+        // herdr-app) refreshes a stale recorded id and drops it when the
+        // checkout is not open. A per-placement multiplexer (Rex) has no such
+        // association — its layer is its own — so its recorded id is never
+        // touched here.
+        workspaceId = entry.workspaceId;
+      }
     }
 
     // The run's own pane, never merely a pane in its checkout: a checkout can
@@ -542,6 +553,7 @@ export function createAgentAssets(deps: AgentAssetsDeps): AgentAssets {
 
   return {
     multiplexer: deps.multiplexer,
+    sharedWorkspaces: deps.sharedWorkspaces ?? true,
     locate,
     otherTenants,
     async observe(pane) {
@@ -582,6 +594,7 @@ export function createMultiplexerAgentAssets(
 ): AgentAssets {
   return createAgentAssets({
     multiplexer: catalog.multiplexer,
+    sharedWorkspaces: catalog.sharedWorkspaces,
     canonicalizePath: (value) => catalog.canonicalizePath(value),
     deliverable: (id) => {
       const resultFile = subagentResultFileFor(id);

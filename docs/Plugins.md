@@ -3,7 +3,7 @@
 A plugin is a standard [pi package](https://github.com/earendil-works/pi-coding-agent) that adds a custom harness or a custom terminal multiplexer to `pi-cowboy`.
 
 - **Harness**: A CLI runner for subagents. Built-in harnesses include `pi`, `pig`, `pi-bolt`, `opencode`, `codex`, and `claude`. The default harness is set by [`agent.harnessType`](Configuration.md#agentharnesstype).
-- **Multiplexer**: The terminal host that manages panes, tabs, and workspaces for subagents. The built-in multiplexers are `herdr` and `herdr-app`. The active multiplexer is set by [`multiplexer`](Configuration.md#multiplexer).
+- **Multiplexer**: The terminal host that manages panes, tabs, and workspaces for subagents. The built-in multiplexers are `herdr`, `herdr-app` and `rex`. The active multiplexer is set by [`multiplexer`](Configuration.md#multiplexer).
 
 Plugins install directly through Pi's package manager with no external registry or additional tooling:
 
@@ -250,6 +250,7 @@ The `prepare` hook receives a request whose `pane` member is a `PaneControl` han
 - `pane.run(paneId: string, command: string)`: Sends a command string to the pane.
 - `pane.waitForOutput(paneId: string, text: string, timeoutMs: number)`: Waits for literal terminal output.
 - `pane.waitForVisibleOutput?.(paneId, text, timeoutMs)`: Waits for literal text in the visible viewport.
+- `pane.foregroundPid?.(paneId)`: The pid a write would reach, or nothing while the pane's shell is in front. A harness that steers by writing through `submit` reads it first.
 - `pane.submit?.(paneId, text, pid, signal)`: The pane surface's one write. Types the text, then presses Enter, only after checking the expected foreground process; an escape byte may lead the text so a TUI that ignores input until its terminal has focus can be woken first. Other control characters are refused. The check is best-effort, not atomic with terminal input.
 
 A harness can define optional `postStart(request)` to wait for readiness and submit its initial task after the multiplexer accepts startup. It receives the same inputs as `prepare` plus an abort signal. Startup acceptance alone does not establish readiness. Multiplexers that cannot offer guarded submission omit these optional methods; a harness requiring them must refuse to launch rather than type into an unverified pane.
@@ -383,14 +384,14 @@ export default function (api: CowboyPluginApi) {
 
 The object returned by `create` supplies the entire terminal and process hosting layer:
 
-| Member          | Interface               | Responsibility                                                                                                                                                                                                        |
-| --------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `host`          | `AgentHost`             | Manages subagent placements: `hostAt` (attach to a checkout or directory), `start`, `observe`, `waitUntilGone` (registry confirmation only), `release`, `isAttached`, and `findAttempts`.                             |
-| `view`          | `MultiplexerView`       | Focuses panes and tabs (`focus`).                                                                                                                                                                                     |
-| `pane`          | `PaneControl`           | Typing into a pane and proving what landed: `run`, `sendKeys`, `waitForOutput`, and — for what a harness steers through — `promptAgent` (the agent surface) and `submit` (text plus Enter while a pid is foreground). |
-| `placements`    | `AgentPlacements`       | Inspects multiplexer state: `listWorktrees`, `listPlacements`, `observePane`, and `canonicalizePath`.                                                                                                                 |
-| `multiplexer`   | string                  | Multiplexer identifier string recorded in persisted host references.                                                                                                                                                  |
-| `harnessLayers` | `HarnessLayerBinding[]` | Harness layers this multiplexer needs, each naming a harness id and a `HarnessLayer` to lay over it. Applied once this multiplexer is the session's host, so a session it does not host never gets them.              |
+| Member          | Interface               | Responsibility                                                                                                                                                                                                                                                          |
+| --------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host`          | `AgentHost`             | Manages subagent placements: `hostAt` (attach to a checkout or directory), `start`, `observe`, `waitUntilGone` (registry confirmation only), `release`, `isAttached`, and `findAttempts`.                                                                               |
+| `view`          | `MultiplexerView`       | Focuses panes and tabs (`focus`).                                                                                                                                                                                                                                       |
+| `pane`          | `PaneControl`           | Typing into a pane and proving what landed: `run`, `sendKeys`, `waitForOutput`, and — for what a harness steers through — `promptAgent` (the agent surface), `submit` (text plus Enter while a pid is foreground) and `foregroundPid` (the pid that write would reach). |
+| `placements`    | `AgentPlacements`       | Inspects multiplexer state: `listWorktrees`, `listPlacements`, `observePane`, and `canonicalizePath`.                                                                                                                                                                   |
+| `multiplexer`   | string                  | Multiplexer identifier string recorded in persisted host references.                                                                                                                                                                                                    |
+| `harnessLayers` | `HarnessLayerBinding[]` | Harness layers this multiplexer needs, each naming a harness id and a `HarnessLayer` to lay over it. Applied once this multiplexer is the session's host, so a session it does not host never gets them.                                                                |
 
 Every live-state answer — `host.observe`, `listPlacements`, and `placements.observePane` — is one of `idle`, `working`, `blocked`, `done`, `error`, or `unknown`. Report the status the multiplexer actually reads: `error` is a turn that ended in failure, which is not a run outcome `pi-cowboy` records, and `unknown` is a pane it cannot read, never evidence that an agent is gone or that a run is quiet.
 
@@ -401,7 +402,7 @@ A multiplexer can only host a session if its `hosts()` hook returns `true`. Dete
 At session start, `pi-cowboy` selects a multiplexer using the following order:
 
 1. **Configured multiplexer**: Uses the multiplexer named by the `multiplexer` key in `config.json` if registered and its `hosts()` returns `true`.
-2. **First matching host**: Falls back to the first registered multiplexer whose `hosts()` returns `true` (evaluating the built-ins first — `herdr`, then `herdr-app` — followed by plugin multiplexers in package-name order).
+2. **First matching host**: Falls back to the first registered multiplexer whose `hosts()` returns `true` (evaluating the built-ins first — `herdr`, then `herdr-app`, then `rex` — followed by plugin multiplexers in package-name order).
 3. **No host detected**: If no registered multiplexer detects the environment, `pi-cowboy` still loads plugins, but disables pane-dependent tools and `/cowboy` menu items. A warning explains that no supported multiplexer was detected. Non-pane commands (such as `/cowboy disable`) remain accessible.
 
 ### Worktrees and Host References
