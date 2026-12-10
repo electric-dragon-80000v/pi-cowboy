@@ -371,11 +371,17 @@ describe("Agent status — the list", () => {
 });
 
 describe("Agent status — group actions", () => {
-  it("stops every active agent and closes the menu", async () => {
-    installManager([
+  it("stops every active agent and keeps the list up, refreshed", async () => {
+    const agents = [
       spawnedSpawn("aaaa1111-spawned"),
       spawnedSpawn("bbbb2222-spawned"),
-    ]);
+    ];
+    installManager(agents);
+    abortImpl = (id) => {
+      const spawn = agents.find((candidate) => candidate.id === id);
+      if (spawn) settleStopped(spawn);
+      return Promise.resolve(true);
+    };
     const session = openAgentStatus();
 
     session.open("Stop 2 active agent(s)");
@@ -386,7 +392,14 @@ describe("Agent status — group actions", () => {
       "Stopping 2 agent(s) …",
       "✓ Stopped 2 agent(s)",
     ]);
-    expect(session.closedScreens).toHaveLength(1);
+    // The stop does not leave the menu: the list reads the stopped runs.
+    expect(session.closedScreens).toEqual([]);
+    const labels = session.walkRows().map((row) => row.label);
+    expect(labels.map(rowHead)).toEqual([
+      "■ aaaa1111-spawned",
+      "■ bbbb2222-spawned",
+      "Clean up 2 settled agent(s)",
+    ]);
   });
 
   it("reports the agents the batch could not stop", async () => {
@@ -403,6 +416,8 @@ describe("Agent status — group actions", () => {
     session.open("Stop 2 active agent(s)");
     await session.settle();
 
+    // A stop the batch could not land still leaves the list where it was.
+    expect(session.closedScreens).toEqual([]);
     expect(session.notifications.at(-1)).toEqual({
       message:
         "✗ Failed to stop 2 agent(s): aaaa1111-spawned (already settled), bbbb2222-spawned (pane gone)",

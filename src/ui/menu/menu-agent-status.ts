@@ -651,12 +651,12 @@ export function agentStatusLevel(ctx: ExtensionCommandContext): MenuLevel {
       if (item.value === "__stop-all") {
         const active = activeAgents();
         actionReport(ctx.ui).pending(`Stopping ${active.length} agent(s)`);
-        // The list is the level the stop was asked from: one step up is out.
-        nav.pop();
+        // The list stays up while the stops run, then reads its state again, as
+        // a cleanup sweep does: the rows that stopped turn settled in place.
         void stopAgentsOffMenu(
           ctx,
           active.map((r) => r.id),
-        );
+        ).then(rebuildList);
         return;
       }
       if (item.value === "__cleanup-finished") {
