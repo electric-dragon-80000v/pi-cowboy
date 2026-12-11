@@ -1,3 +1,11 @@
+## [0.53.1](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.53.0...v0.53.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **herdr-app:** wait for output to settle before returning from waitForVisibleOutput ([16980a3](https://github.com/electric-dragon-80000v/pi-cowboy/commit/16980a39e2b50ffd9794df66f9b2907c4e32b61e))
+* **rex:** accept a reported pid that is a descendant of the foreground process ([e290921](https://github.com/electric-dragon-80000v/pi-cowboy/commit/e290921f08cbec8efb7866924db47c4785e52cbd))
+
 # [0.53.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.52.1...v0.53.0) (2026-12-11)
 
 
