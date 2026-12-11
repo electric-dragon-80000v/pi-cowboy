@@ -1259,8 +1259,21 @@ function createHcPane(core: HcRuntimeCore): HcPane {
       // body travels clean and the fused Enter commits it.
       await terminals.send(paneId, text);
     },
-    waitForVisibleOutput: (paneId, output, timeoutMs) =>
-      waitFor(paneId, output, 0, timeoutMs),
+    waitForVisibleOutput: async (paneId, output, timeoutMs) => {
+      await waitFor(paneId, output, 0, timeoutMs);
+      // The marker can appear while the program is still rendering (model
+      // loading, status reports). Wait for the visible screen to stop
+      // changing before returning, so a submit that follows does not race
+      // a settle guard or a foreground that has not stabilised yet.
+      const deadline = Date.now() + Math.min(timeoutMs, 5000);
+      let last = await terminals.read(paneId, 0);
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const now = await terminals.read(paneId, 0);
+        if (now === last) return;
+        last = now;
+      }
+    },
     waitForOutput: (paneId, output, timeoutMs) =>
       waitFor(paneId, output, OUTPUT_HISTORY_LINES, timeoutMs),
   };
