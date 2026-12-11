@@ -1,3 +1,10 @@
+# [0.53.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.52.1...v0.53.0) (2026-12-11)
+
+
+### Features
+
+* **indicator:** show a stalled agent as 💤 in the pasture ([f5230c0](https://github.com/electric-dragon-80000v/pi-cowboy/commit/f5230c02cd498250208ceb20a97ad39f606cdb3e))
+
 ## [0.52.1](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.52.0...v0.52.1) (2026-12-10)
 
 
