@@ -4,11 +4,12 @@
  * green pasture, centred over its middle column. From 23 December to 1 January
  * the machine's calendar dresses the marker for the holidays — 🎅 in place of
  * the cowboy, 🎄 in place of every dropping. The pasture is the smallest
- * square of cells that can hold twice its stock — one 🐄 per live agent and one
- * dropping per agent that has ended and waits to be cleaned up — so at least
- * half of it is always empty. It is drawn only while grazing is switched on, when its
- * herd is dropped in at random and one cow may step to a neighbouring cell every
- * second; a dropping stays where it fell. With grazing off the cowboy stands
+ * square of cells that can hold twice its stock — one 🐄 per working agent, one
+ * 💤 per stalled one, and one dropping per agent that has ended and waits to be
+ * cleaned up — so at least half of it is always empty. It is drawn only while
+ * grazing is switched on, when its herd is dropped in at random and one cow may
+ * step to a neighbouring cell every second; a sleeper and a dropping stay where
+ * they stand. With grazing off the cowboy stands
  * alone and the poll stops with the pasture; the fleet is counted again when it
  * returns. Cowboy and pasture ride an overlay each rather than a widget, so they
  * cost no line of the transcript. Both are anchored at the top-right with no
@@ -60,8 +61,15 @@ export function indicatorMarker(at: Date = new Date()): string {
   return inHolidaySeason(at) ? "🎅" : "🤠";
 }
 
-/** One live agent's presence, and one head of pasture stock. */
+/** One working agent's presence, and one head of pasture stock. */
 export const AGENT_MARKER = "🐄";
+
+/**
+ * One stalled agent's presence: a sleeper that holds its cell as a dropping
+ * does, and that no cow steps onto. An agent leaves it by working again, in
+ * its own cell, or by settling into a dropping there.
+ */
+export const STALLED_MARKER = "💤";
 
 /**
  * One ended agent's presence: a dropping that stays where it fell, or a tree
@@ -107,10 +115,10 @@ export function greenBackground(text: string): string {
 export type Random = () => number;
 
 /**
- * One pasture cell as it prints: a grazing cow, an ended agent's dropping, or
- * the empty grass between them.
+ * One pasture cell as it prints: a grazing cow, a stalled agent's sleeper, an
+ * ended agent's dropping, or the empty grass between them.
  */
-export type PastureCell = "empty" | "cow" | "dropping";
+export type PastureCell = "empty" | "cow" | "stalled" | "dropping";
 
 /**
  * One pasture: `pasture[row][col]` says what stands in that cell. The grid is
@@ -119,11 +127,12 @@ export type PastureCell = "empty" | "cow" | "dropping";
 export type Pasture = readonly (readonly PastureCell[])[];
 
 /**
- * The pasture's stock: `cows` live agents grazing, and `droppings` ended
- * agents waiting to be cleaned up.
+ * The pasture's stock: `cows` working agents grazing, `stalled` agents asleep
+ * where they stand, and `droppings` ended agents waiting to be cleaned up.
  */
 export interface PastureStock {
   readonly cows: number;
+  readonly stalled: number;
   readonly droppings: number;
 }
 
@@ -148,14 +157,15 @@ function emptyPasture(edge: number): PastureCell[][] {
  * The pasture's stock dropped at random into the square sized for all of it:
  * one roll per occupant, the cells drawn by a partial Fisher–Yates over the
  * square's slots so a cell is handed to one occupant and never a second. Cows
- * are placed before droppings.
+ * are placed first, then sleepers, then droppings.
  */
 export function grazedPasture(stock: PastureStock, random: Random): Pasture {
-  const edge = pastureEdge(stock.cows + stock.droppings);
+  const edge = pastureEdge(stock.cows + stock.stalled + stock.droppings);
   const pasture = emptyPasture(edge);
   const spots = Array.from({ length: edge * edge }, (_, index) => index);
   const occupants: PastureCell[] = [
     ...Array.from({ length: stock.cows }, (): PastureCell => "cow"),
+    ...Array.from({ length: stock.stalled }, (): PastureCell => "stalled"),
     ...Array.from({ length: stock.droppings }, (): PastureCell => "dropping"),
   ];
   // Each occupant takes the slot the shuffle hands it, so a cell is drawn for
@@ -200,7 +210,7 @@ function neighboursOf(from: Cell, edge: number): Cell[] {
   );
 }
 
-/** The neighbours of `cow` standing in empty grass — never another cow, never a dropping. */
+/** The neighbours of `cow` standing in empty grass — never a cow, a sleeper, or a dropping. */
 function openNeighboursOf(cow: Cell, pasture: Pasture): Cell[] {
   return neighboursOf(cow, pasture.length).filter(
     ({ row, col }) => pasture[row][col] === "empty",
@@ -211,9 +221,9 @@ function openNeighboursOf(cow: Cell, pasture: Pasture): Cell[] {
  * One turn of grazing: one cow of the herd steps to an open neighbouring cell
  * on a roll under one twentieth — so the herd moves on one turn in twenty and
  * grazes where it stands on the rest. The cow and the cell are both drawn at
- * random, from the cows that have somewhere to go. A dropping is never a mover,
- * and no cow steps onto one; a pasture whose cows are all boxed in rolls no
- * dice at all.
+ * random, from the cows that have somewhere to go. A sleeper and a dropping are
+ * never movers, and no cow steps onto either; a pasture whose cows are all
+ * boxed in rolls no dice at all.
  */
 export function moveHerd(pasture: Pasture, random: Random): Pasture {
   const movers = cellsOf(pasture, "cow").filter(
@@ -246,56 +256,79 @@ function placeAtRandom(
   }
 }
 
+/** The kinds that stand in a cell rather than in the grass between them. */
+type StockCell = Exclude<PastureCell, "empty">;
+
+/** Every kind of occupant, in the order a fresh pasture places them. */
+const STOCK_CELLS: readonly StockCell[] = ["cow", "stalled", "dropping"];
+
 /**
- * Turn a pasture's stock toward `cows` and `droppings` without ever moving a
- * cell that can stay: a settling agent's cow becomes a dropping where it
- * stands, a cleaned-up agent's dropping is cleared, and both take the last of
- * their kind in reading order so a surplus leans on the cells away from the
- * top-left. Only a deficit is placed, one roll per new occupant into a random
- * empty cell.
+ * The kinds a surplus can turn into a deficit in place, most eligible first. An
+ * agent that stalls, takes up work again, or settles keeps the cell it stood
+ * in, so these run before anything is cleared or placed at random.
+ */
+const IN_PLACE_CONVERSIONS: readonly (readonly [StockCell, StockCell])[] = [
+  ["cow", "stalled"],
+  ["stalled", "cow"],
+  ["cow", "dropping"],
+  ["stalled", "dropping"],
+];
+
+/**
+ * Turn a pasture's stock toward `stock` without ever moving a cell that can
+ * stay: a working agent's cow becomes the sleeper of a stalled one, a stalled
+ * cow becomes a dropping as it settles, and a cleaned-up agent's dropping is
+ * cleared. Every conversion takes the last cell of its kind in reading order,
+ * so a surplus leans on the cells away from the top-left, and only a deficit
+ * left after them is placed, one roll per new occupant into a random empty
+ * cell.
  */
 function reconcileCounts(
   pasture: PastureCell[][],
-  cows: number,
-  droppings: number,
+  stock: PastureStock,
   random: Random,
 ): void {
-  const cowCells = cellsOf(pasture, "cow");
-  const dropCells = cellsOf(pasture, "dropping");
-  let cowSurplus = cowCells.length - cows;
-  let dropSurplus = dropCells.length - droppings;
+  const held: Record<StockCell, Cell[]> = {
+    cow: cellsOf(pasture, "cow"),
+    stalled: cellsOf(pasture, "stalled"),
+    dropping: cellsOf(pasture, "dropping"),
+  };
+  const surplus: Record<StockCell, number> = {
+    cow: held.cow.length - stock.cows,
+    stalled: held.stalled.length - stock.stalled,
+    dropping: held.dropping.length - stock.droppings,
+  };
 
-  while (cowSurplus > 0 && dropSurplus < 0) {
-    const cell = cowCells.pop()!;
-    pasture[cell.row][cell.col] = "dropping";
-    cowSurplus -= 1;
-    dropSurplus += 1;
+  for (const [from, to] of IN_PLACE_CONVERSIONS) {
+    while (surplus[from] > 0 && surplus[to] < 0) {
+      const cell = held[from].pop()!;
+      pasture[cell.row][cell.col] = to;
+      surplus[from] -= 1;
+      surplus[to] += 1;
+    }
   }
 
-  while (cowSurplus > 0) {
-    const cell = cowCells.pop()!;
-    pasture[cell.row][cell.col] = "empty";
-    cowSurplus -= 1;
+  for (const kind of STOCK_CELLS) {
+    while (surplus[kind] > 0) {
+      const cell = held[kind].pop()!;
+      pasture[cell.row][cell.col] = "empty";
+      surplus[kind] -= 1;
+    }
   }
 
-  while (dropSurplus > 0) {
-    const cell = dropCells.pop()!;
-    pasture[cell.row][cell.col] = "empty";
-    dropSurplus -= 1;
+  for (const kind of STOCK_CELLS) {
+    placeAtRandom(pasture, kind, -surplus[kind], random);
   }
-
-  placeAtRandom(pasture, "cow", -cowSurplus, random);
-  placeAtRandom(pasture, "dropping", -dropSurplus, random);
 }
 
 /**
- * The pasture for a stock of `cows` live agents and `droppings` ended ones,
- * grown or shrunk from `previous` — or placed fresh when there is none. The
- * square is resized to the edge the total stock asks for, keeping every cell
- * the new square can hold where it stands; the stock is then reconciled to the
- * counts. Going from one count to another costs a roll only where the placement
- * is at random: a resize itself rolls nothing, and a cow that settled keeps its
- * cell.
+ * The pasture for a `stock` of working, stalled, and ended agents, grown or
+ * shrunk from `previous` — or placed fresh when there is none. The square is
+ * resized to the edge the total stock asks for, keeping every cell the new
+ * square can hold where it stands; the stock is then reconciled to the counts.
+ * Going from one count to another costs a roll only where the placement is at
+ * random: a resize itself rolls nothing, and an agent whose cell is still
+ * stock keeps it.
  */
 export function reconcilePasture(
   previous: Pasture | null,
@@ -304,14 +337,14 @@ export function reconcilePasture(
 ): Pasture {
   if (previous === null) return grazedPasture(stock, random);
 
-  const edge = pastureEdge(stock.cows + stock.droppings);
+  const edge = pastureEdge(stock.cows + stock.stalled + stock.droppings);
   const pasture = emptyPasture(edge);
   for (let row = 0; row < previous.length && row < edge; row += 1) {
     for (let col = 0; col < previous[row].length && col < edge; col += 1) {
       pasture[row][col] = previous[row][col];
     }
   }
-  reconcileCounts(pasture, stock.cows, stock.droppings, random);
+  reconcileCounts(pasture, stock, random);
   return pasture;
 }
 
@@ -348,9 +381,10 @@ const PASTURE_OVERLAY: OverlayOptions = {
   nonCapturing: true,
 };
 
-/** One cell as it prints: a cow, a dropping, or the empty grass between them. */
+/** One cell as it prints: a cow, a sleeper, a dropping, or the empty grass between them. */
 function cellText(cell: PastureCell): string {
   if (cell === "cow") return AGENT_MARKER;
+  if (cell === "stalled") return STALLED_MARKER;
   if (cell === "dropping") return droppingMarker();
   return " ".repeat(CELL_WIDTH);
 }
@@ -364,12 +398,20 @@ function drawnRows(pasture: Pasture, grass: BackgroundColor): string[] {
   return pasture.map((row) => grass(row.map(cellText).join("")));
 }
 
+/** The live phases that graze: a stalled agent sleeps in its cell instead. */
+const GRAZING_PHASES = LIVE_AGENT_PHASES.filter((phase) => phase !== "stalled");
+
 /**
  * Only launched agents graze: a queued agent has no cow in the pasture yet, and
- * a stalled one is still in the herd.
+ * a stalled one holds a sleeper.
  */
 function liveAgentCount(): number {
-  return getAgentSpawns().list(LIVE_AGENT_PHASES).length;
+  return getAgentSpawns().list(GRAZING_PHASES).length;
+}
+
+/** The stalled agents, each of which holds a sleeper where it stands. */
+function stalledAgentCount(): number {
+  return getAgentSpawns().list(["stalled"]).length;
 }
 
 /**
@@ -381,15 +423,20 @@ function endedAgentCount(): number {
   return getAgentSpawns().list(TERMINAL_AGENT_PHASES).length;
 }
 
-/** The fleet as the marker counts it: the live agents that graze and the ended ones that lie. */
+/** The fleet as the marker counts it: the agents that graze, the stalled ones that sleep, and the ended ones that lie. */
 export interface AgentCounts {
   readonly live: number;
+  readonly stalled: number;
   readonly ended: number;
 }
 
 /** Both halves of the fleet read from the store, in one synchronous pass. */
 function agentCounts(): AgentCounts {
-  return { live: liveAgentCount(), ended: endedAgentCount() };
+  return {
+    live: liveAgentCount(),
+    stalled: stalledAgentCount(),
+    ended: endedAgentCount(),
+  };
 }
 
 /**
@@ -402,10 +449,11 @@ function grazingEnabled(): boolean {
 
 /**
  * The herd the marker holds between counts: the counts that produced it, and
- * where its cows and droppings stand.
+ * where its cows, sleepers, and droppings stand.
  */
 interface Herd {
   readonly liveAgents: number;
+  readonly stalledAgents: number;
   readonly endedAgents: number;
   readonly pasture: Pasture;
 }
@@ -622,7 +670,7 @@ export class PresenceMarker implements Component {
    * poll down with it.
    */
   private recount(): void {
-    const { live, ended } = this.countAgents();
+    const { live, stalled, ended } = this.countAgents();
     const grazing = this.isGrazing();
     const flipped = grazing !== this.grazing;
     // Gated on the last turn's setting: drawnPasture() already answers to the
@@ -633,9 +681,10 @@ export class PresenceMarker implements Component {
     if (
       this.herd === null ||
       live !== this.herd.liveAgents ||
+      stalled !== this.herd.stalledAgents ||
       ended !== this.herd.endedAgents
     ) {
-      this.herd = this.place({ live, ended });
+      this.herd = this.place({ live, stalled, ended });
     } else if (grazing && !flipped) {
       this.herd = {
         ...this.herd,
@@ -660,13 +709,14 @@ export class PresenceMarker implements Component {
   }
 
   /** The herd a fleet feeds, reconciled from the herd the marker is holding. */
-  private place({ live, ended }: AgentCounts): Herd {
+  private place({ live, stalled, ended }: AgentCounts): Herd {
     return {
       liveAgents: live,
+      stalledAgents: stalled,
       endedAgents: ended,
       pasture: reconcilePasture(
         this.herd?.pasture ?? null,
-        { cows: live, droppings: ended },
+        { cows: live, stalled, droppings: ended },
         this.random,
       ),
     };
@@ -688,7 +738,8 @@ class PastureView implements Component {
 
 /**
  * Show the marker in the top-right corner of the screen, over a pasture of one
- * 🐄 per live agent and one dropping per ended one, while grazing is on.
+ * 🐄 per working agent, one 💤 per stalled one, and one dropping per ended one,
+ * while grazing is on.
  */
 export function showExtensionIndicator(ui: ExtensionUIContext): void {
   const indicator = getIndicatorMount();

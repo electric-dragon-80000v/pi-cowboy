@@ -2,9 +2,10 @@
  * indicator.test.ts — the extension's presence marker: 🤠 on his own row in the
  * screen's top-right corner, standing over a green pasture. The pasture is the
  * smallest square that can hold twice its stock, so half of it is always empty:
- * one 🐄 per live agent, one 💩 per agent that has ended and waits to be
- * cleaned up. The cows are placed in it at random and take one step per tick
- * while grazing is on; a dropping stays where it fell. Cowboy and pasture are
+ * one 🐄 per working agent, one 💤 per stalled one, one 💩 per agent that has
+ * ended and waits to be cleaned up. The cows are placed in it at random and take
+ * one step per tick while grazing is on; a sleeper and a dropping stay where
+ * they stand. Cowboy and pasture are
  * mounted as two non-capturing overlays while the extension is on and taken down
  * through their handles while it is off. The cowboy holds his own two columns
  * with no padding around him and is shifted left over the pasture's middle
@@ -51,6 +52,7 @@ import {
   PresenceMarker,
   reconcilePasture,
   showExtensionIndicator,
+  STALLED_MARKER,
   type AgentCounts,
   type BackgroundColor,
   type Pasture,
@@ -110,10 +112,11 @@ function seeded(seed = 1): Random {
   };
 }
 
-/** A pasture written as rows: `C` is a cow, `D` a dropping, `.` an empty cell. */
+/** A pasture written as rows: `C` is a cow, `S` a sleeper, `D` a dropping, `.` an empty cell. */
 function pasture(...rows: string[]): Pasture {
   const alphabet: Record<string, PastureCell> = {
     C: "cow",
+    S: "stalled",
     D: "dropping",
     ".": "empty",
   };
@@ -124,7 +127,15 @@ function pasture(...rows: string[]): Pasture {
 function layout(drawn: Pasture): string[] {
   return drawn.map((row) =>
     row
-      .map((cell) => (cell === "cow" ? "C" : cell === "dropping" ? "D" : "."))
+      .map((cell) =>
+        cell === "cow"
+          ? "C"
+          : cell === "stalled"
+            ? "S"
+            : cell === "dropping"
+              ? "D"
+              : ".",
+      )
       .join(""),
   );
 }
@@ -156,8 +167,8 @@ function rendered(rows: string[]): string[] {
 
 /**
  * The cells the marker is drawing, each read at the shared cell width. A
- * dropping prints as wide as a cow, so slicing a row into two-column cells
- * lines the two kinds up.
+ * sleeper and a dropping print as wide as a cow, so slicing a row into
+ * two-column cells lines the kinds up.
  */
 function drawnCells(marker: PresenceMarker): PastureCell[] {
   return marker.pastureRows().flatMap((drawn) => {
@@ -168,9 +179,11 @@ function drawnCells(marker: PresenceMarker): PastureCell[] {
       cells.push(
         cell === AGENT_MARKER
           ? "cow"
-          : cell === droppingMarker()
-            ? "dropping"
-            : "empty",
+          : cell === STALLED_MARKER
+            ? "stalled"
+            : cell === droppingMarker()
+              ? "dropping"
+              : "empty",
       );
     }
     return cells;
@@ -182,14 +195,18 @@ function markerCells(marker: PresenceMarker, kind: PastureCell): number {
   return drawnCells(marker).filter((cell) => cell === kind).length;
 }
 
-/** A fleet the marker can read: `live` grazers and `ended` droppings, each a number or a getter. */
+/** A fleet the marker can read: `live` grazers, `ended` droppings and `stalled` sleepers, each a number or a getter. */
 function fleet(
   live: number | (() => number),
   ended: number | (() => number) = 0,
+  stalled: number | (() => number) = 0,
 ): () => AgentCounts {
+  const value = (count: number | (() => number)) =>
+    typeof count === "function" ? count() : count;
   return () => ({
-    live: typeof live === "function" ? live() : live,
-    ended: typeof ended === "function" ? ended() : ended,
+    live: value(live),
+    stalled: value(stalled),
+    ended: value(ended),
   });
 }
 
@@ -255,7 +272,10 @@ function handleRecorder(): { handle: OverlayHandle; hidden(): boolean } {
 }
 
 /** A spawned agent of the given phase: only its phase is ever read here. */
-function spawnAgent(id: string, phase: "queued" | "running" | "settled"): void {
+function spawnAgent(
+  id: string,
+  phase: "queued" | "running" | "stalled" | "settled",
+): void {
   const spawns = getAgentSpawns();
   const spawn = {
     id,
@@ -332,7 +352,9 @@ describe("pastureEdge", () => {
 
 describe("grazedPasture", () => {
   it("draws one square for the stock and leaves the rest empty", () => {
-    expect(grazedPasture({ cows: 3, droppings: 0 }, inOrder)).toEqual([
+    expect(
+      grazedPasture({ cows: 3, stalled: 0, droppings: 0 }, inOrder),
+    ).toEqual([
       ["cow", "cow", "cow"],
       ["empty", "empty", "empty"],
       ["empty", "empty", "empty"],
@@ -341,18 +363,25 @@ describe("grazedPasture", () => {
 
   it("places a cow in the cell the random source picks", () => {
     // Halfway through the four cells takes the third slot, the second row.
-    expect(grazedPasture({ cows: 1, droppings: 0 }, () => 0.5)).toEqual([
+    expect(
+      grazedPasture({ cows: 1, stalled: 0, droppings: 0 }, () => 0.5),
+    ).toEqual([
       ["empty", "empty"],
       ["cow", "empty"],
     ]);
   });
 
   it("gives no stock no pasture", () => {
-    expect(grazedPasture({ cows: 0, droppings: 0 }, inOrder)).toEqual([]);
+    expect(
+      grazedPasture({ cows: 0, stalled: 0, droppings: 0 }, inOrder),
+    ).toEqual([]);
   });
 
   it("never puts an occupant in the same cell twice", () => {
-    const drawn = grazedPasture({ cows: 5, droppings: 3 }, () => 0.37);
+    const drawn = grazedPasture(
+      { cows: 5, stalled: 0, droppings: 3 },
+      () => 0.37,
+    );
     const cells = drawn.flat();
 
     expect(cells.filter((cell) => cell !== "empty")).toHaveLength(8);
@@ -362,6 +391,16 @@ describe("grazedPasture", () => {
 
   it("draws a dropping as wide as a cow, so a row never skews", () => {
     expect(visibleWidth(droppingMarker())).toBe(visibleWidth(AGENT_MARKER));
+  });
+
+  it("draws a sleeper as wide as a cow, so a row never skews", () => {
+    expect(visibleWidth(STALLED_MARKER)).toBe(visibleWidth(AGENT_MARKER));
+  });
+
+  it("gives a stalled agent a sleeper of its own, after every cow", () => {
+    const drawn = grazedPasture({ cows: 2, stalled: 3, droppings: 1 }, inOrder);
+
+    expect(layout(drawn)).toEqual(["CCSS", "SD..", "....", "...."]);
   });
 });
 
@@ -457,6 +496,21 @@ describe("moveHerd", () => {
     expect(random).not.toHaveBeenCalled();
   });
 
+  it("leaves a pasture of sleepers alone and rolls nothing", () => {
+    const random = vi.fn(() => 0);
+
+    expect(layout(moveHerd(pasture("SS", "SS"), random))).toEqual(["SS", "SS"]);
+    expect(random).not.toHaveBeenCalled();
+  });
+
+  it("never steps a cow onto a sleeper", () => {
+    // The cow's only empty neighbour is the cell below it; the sleeper to its
+    // right stays where it sleeps.
+    expect(layout(moveHerd(pasture("CS", ".."), sequence(0.04, 0, 0)))).toEqual(
+      [".S", "C."],
+    );
+  });
+
   it("leaves a pasture with no cows as it is", () => {
     expect(layout(moveHerd(pasture("..", ".."), () => 0.9))).toEqual([
       "..",
@@ -477,16 +531,16 @@ describe("reconcilePasture", () => {
   });
 
   it("places fresh stock the same way grazedPasture does", () => {
-    expect(reconcilePasture(null, { cows: 1, droppings: 1 }, inOrder)).toEqual(
-      grazedPasture({ cows: 1, droppings: 1 }, inOrder),
-    );
+    expect(
+      reconcilePasture(null, { cows: 1, stalled: 0, droppings: 1 }, inOrder),
+    ).toEqual(grazedPasture({ cows: 1, stalled: 0, droppings: 1 }, inOrder));
   });
 
   it("turns a settling agent's cow into a dropping in its own cell, for no roll", () => {
     const random = vi.fn(() => 0);
     const settled = reconcilePasture(
       pasture("CCC", "...", "..."),
-      { cows: 2, droppings: 1 },
+      { cows: 2, stalled: 0, droppings: 1 },
       random,
     );
 
@@ -501,7 +555,7 @@ describe("reconcilePasture", () => {
     // removal does not resize it.
     const cleared = reconcilePasture(
       pasture("CCD", "C..", "..."),
-      { cows: 3, droppings: 0 },
+      { cows: 3, stalled: 0, droppings: 0 },
       random,
     );
 
@@ -509,11 +563,48 @@ describe("reconcilePasture", () => {
     expect(random).not.toHaveBeenCalled();
   });
 
+  it("turns a stalling agent's cow into a sleeper in its own cell, for no roll", () => {
+    const random = vi.fn(() => 0);
+    const sleepers = reconcilePasture(
+      pasture("CCC", "...", "..."),
+      { cows: 2, stalled: 1, droppings: 0 },
+      random,
+    );
+
+    // The last cow in reading order falls asleep; the other two go on grazing.
+    expect(layout(sleepers)).toEqual(["CCS", "...", "..."]);
+    expect(random).not.toHaveBeenCalled();
+  });
+
+  it("turns a sleeper back into a cow in its own cell when work resumes", () => {
+    const random = vi.fn(() => 0);
+    const resumed = reconcilePasture(
+      pasture("CCS", "...", "..."),
+      { cows: 3, stalled: 0, droppings: 0 },
+      random,
+    );
+
+    expect(layout(resumed)).toEqual(["CCC", "...", "..."]);
+    expect(random).not.toHaveBeenCalled();
+  });
+
+  it("turns a settled agent's sleeper into a dropping where it stood", () => {
+    const random = vi.fn(() => 0);
+    const settled = reconcilePasture(
+      pasture("CCS", "...", "..."),
+      { cows: 2, stalled: 0, droppings: 1 },
+      random,
+    );
+
+    expect(layout(settled)).toEqual(["CCD", "...", "..."]);
+    expect(random).not.toHaveBeenCalled();
+  });
+
   it("drops a new live agent into a random empty cell", () => {
     // Both picks are the first empty cell in reading order: (0,2), then (1,0).
     const grown = reconcilePasture(
       pasture("CC.", "...", "..."),
-      { cows: 4, droppings: 0 },
+      { cows: 4, stalled: 0, droppings: 0 },
       inOrder,
     );
 
@@ -523,7 +614,7 @@ describe("reconcilePasture", () => {
   it("keeps the stock while it grows the square", () => {
     const grown = reconcilePasture(
       pasture("CC", ".."),
-      { cows: 2, droppings: 3 },
+      { cows: 2, stalled: 0, droppings: 3 },
       inOrder,
     );
 
@@ -534,7 +625,7 @@ describe("reconcilePasture", () => {
   it("holds the stock while it shrinks the square", () => {
     const shrunk = reconcilePasture(
       pasture("CCCC", "C...", "....", "...."),
-      { cows: 2, droppings: 0 },
+      { cows: 2, stalled: 0, droppings: 0 },
       inOrder,
     );
 
@@ -543,16 +634,19 @@ describe("reconcilePasture", () => {
   });
 
   it.each([
-    { cows: 0, droppings: 0 },
-    { cows: 0, droppings: 5 },
-    { cows: 5, droppings: 0 },
-    { cows: 40, droppings: 40 },
+    { cows: 0, stalled: 0, droppings: 0 },
+    { cows: 0, stalled: 0, droppings: 5 },
+    { cows: 5, stalled: 0, droppings: 0 },
+    { cows: 40, stalled: 40, droppings: 40 },
   ])(
     "places $cows cows and $droppings droppings, each in its own cell",
     (stock) => {
       const cells = reconcilePasture(null, stock, seeded()).flat();
 
       expect(cells.filter((cell) => cell === "cow")).toHaveLength(stock.cows);
+      expect(cells.filter((cell) => cell === "stalled")).toHaveLength(
+        stock.stalled,
+      );
       expect(cells.filter((cell) => cell === "dropping")).toHaveLength(
         stock.droppings,
       );
@@ -561,25 +655,33 @@ describe("reconcilePasture", () => {
 
   it("holds one cow per live agent and one dropping per settled one across a run of counts", () => {
     const steps: PastureStock[] = [
-      { cows: 0, droppings: 0 },
-      { cows: 0, droppings: 3 },
-      { cows: 5, droppings: 3 },
-      { cows: 5, droppings: 0 },
-      { cows: 12, droppings: 7 },
-      { cows: 1, droppings: 1 },
-      { cows: 0, droppings: 1 },
-      { cows: 1, droppings: 0 },
-      { cows: 40, droppings: 40 },
+      { cows: 0, stalled: 0, droppings: 0 },
+      { cows: 0, stalled: 0, droppings: 3 },
+      { cows: 5, stalled: 0, droppings: 3 },
+      { cows: 4, stalled: 1, droppings: 3 },
+      { cows: 4, stalled: 1, droppings: 0 },
+      { cows: 4, stalled: 0, droppings: 0 },
+      { cows: 12, stalled: 0, droppings: 7 },
+      { cows: 1, stalled: 0, droppings: 1 },
+      { cows: 0, stalled: 1, droppings: 0 },
+      { cows: 1, stalled: 0, droppings: 0 },
+      { cows: 40, stalled: 40, droppings: 40 },
     ];
     const random = seeded();
     let herd: Pasture | null = null;
-    const seen: { cows: number; droppings: number; edge: number }[] = [];
+    const seen: {
+      cows: number;
+      stalled: number;
+      droppings: number;
+      edge: number;
+    }[] = [];
 
     for (const stock of steps) {
       herd = reconcilePasture(herd, stock, random);
       const cells = herd.flat();
       seen.push({
         cows: cells.filter((cell) => cell === "cow").length,
+        stalled: cells.filter((cell) => cell === "stalled").length,
         droppings: cells.filter((cell) => cell === "dropping").length,
         edge: herd.length,
       });
@@ -588,8 +690,9 @@ describe("reconcilePasture", () => {
     expect(seen).toEqual(
       steps.map((stock) => ({
         cows: stock.cows,
+        stalled: stock.stalled,
         droppings: stock.droppings,
-        edge: pastureEdge(stock.cows + stock.droppings),
+        edge: pastureEdge(stock.cows + stock.stalled + stock.droppings),
       })),
     );
   });
@@ -798,6 +901,33 @@ describe("PresenceMarker", () => {
     settled = 1;
     vi.advanceTimersByTime(1_000);
     expect(drawnCells(marker)).toEqual(pasture("CCD", "...", "...").flat());
+
+    const held = drawnCells(marker);
+    vi.advanceTimersByTime(1_000);
+    expect(drawnCells(marker)).toEqual(held);
+  });
+
+  it("draws a sleeper where a stalled agent stands, and holds it there", () => {
+    vi.useFakeTimers();
+    let live = 2;
+    let stalled = 0;
+    // Two rolls place the herd, and the hold's roll is above the one twentieth
+    // a step takes, so the sleeper is not about to give up its cell.
+    const { marker } = markerOver(
+      fleet(
+        () => live,
+        0,
+        () => stalled,
+      ),
+      sequence(0, 0, 0.9),
+    );
+    marker.render();
+    expect(drawnCells(marker)).toEqual(pasture("CC", "..").flat());
+
+    live = 1;
+    stalled = 1;
+    vi.advanceTimersByTime(1_000);
+    expect(drawnCells(marker)).toEqual(pasture("CS", "..").flat());
 
     const held = drawnCells(marker);
     vi.advanceTimersByTime(1_000);
@@ -1334,6 +1464,23 @@ describe("showExtensionIndicator", () => {
     vi.advanceTimersByTime(1_000);
 
     expect(markerCells(marker, "cow")).toBe(1);
+    expect(markerCells(marker, "dropping")).toBe(0);
+  });
+
+  it("draws a sleeper for a stalled spawn, beside the cows still grazing", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const { ui } = fakeUi();
+    spawnSpawnedPhase("grazing");
+    spawnAgent("sleeping", "stalled");
+
+    showExtensionIndicator(ui);
+    await mounted();
+    const marker = mountedMarker()!;
+    marker.render();
+
+    expect(markerCells(marker, "cow")).toBe(1);
+    expect(markerCells(marker, "stalled")).toBe(1);
     expect(markerCells(marker, "dropping")).toBe(0);
   });
 

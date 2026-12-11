@@ -55,7 +55,7 @@ Settings live under the `agent`, `concurrency`, and `harness` objects, plus the 
 | `disableDefaultAgents`        | boolean                                                                                            | `false`             | Skip built-in agent types and load only template files from disk. See [`agent.disableDefaultAgents`](#agentdisabledefaultagents).                             |
 | `extensionEnabled`            | boolean                                                                                            | `true`              | Enable or disable `pi-cowboy`. See [`agent.extensionEnabled`](#agentextensionenabled).                                                                        |
 | `showActiveIndicator`         | boolean                                                                                            | `true`              | Show the 🤠 marker while `pi-cowboy` is active.                                                                                                               |
-| `grazingEnabled`              | boolean                                                                                            | `true`              | Show the pasture and grazing cows under the cowboy.                                                                                                           |
+| `grazingEnabled`              | boolean                                                                                            | `true`              | Show the pasture and grazing cows under the cowboy. A stalled agent shows 💤 instead of a cow.                                                                |
 
 ### `agent.default`
 
