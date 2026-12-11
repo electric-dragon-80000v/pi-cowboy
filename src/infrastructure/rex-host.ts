@@ -21,6 +21,7 @@
  */
 
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type {
   AgentHost,
@@ -278,6 +279,31 @@ interface RexAddress {
   readonly blockId: string;
   /** The placement's own floating layer; absent on an address that carries none. */
   readonly layerId: string;
+}
+
+/**
+ * Whether `pid` is `ancestor` or a descendant of it, by walking the parent
+ * chain through the OS process table. Rex verifies a submit against the
+ * terminal's foreground process, but Freebuff runs as a child of the launcher
+ * that holds the terminal, so the foreground pid is an ancestor of the pid the
+ * plugin reports — an exact match would reject a live run.
+ */
+function isDescendantOrSelf(pid: number, ancestor: number): boolean {
+  if (pid === ancestor) return true;
+  const seen = new Set<number>();
+  let current = pid;
+  while (current > 1 && !seen.has(current)) {
+    seen.add(current);
+    const result = spawnSync("ps", ["-o", "ppid=", "-p", String(current)], {
+      encoding: "utf8",
+    });
+    if (result.status !== 0) return false;
+    const ppid = Number(result.stdout.trim());
+    if (!Number.isFinite(ppid) || ppid <= 0 || ppid === current) return false;
+    if (ppid === ancestor) return true;
+    current = ppid;
+  }
+  return false;
 }
 
 export function createRexRuntime(
@@ -932,10 +958,14 @@ export function createRexRuntime(
           // Only the foreground process counts: the child (login) and the shell
           // it started are not agents, and accepting them would let a stale
           // launcher/shell pid pass the check after the agent has exited to its
-          // prompt. Rex has no process-group id to widen this with.
-          const members =
-            process.foreground === undefined ? [] : [process.foreground.pid];
-          if (!members.includes(pid)) {
+          // prompt. Freebuff runs as a child of the launcher that holds the
+          // terminal, so the reported pid is accepted when it is the foreground
+          // process or one of its descendants.
+          const foregroundPid = process.foreground?.pid;
+          if (
+            foregroundPid === undefined ||
+            (pid !== foregroundPid && !isDescendantOrSelf(pid, foregroundPid))
+          ) {
             throw new RexError(
               `Expected process ${pid} is not in Rex block ${paneId}'s foreground`,
               undefined,
