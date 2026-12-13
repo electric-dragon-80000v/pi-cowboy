@@ -1,3 +1,10 @@
+## [0.53.2](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.53.1...v0.53.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **watchdog:** detect a stall in a completed run's next turn ([59b0a01](https://github.com/electric-dragon-80000v/pi-cowboy/commit/59b0a01456b8908da9df7f8158a7a6b46fdfa37d))
+
 ## [0.53.1](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.53.0...v0.53.1) (2026-12-11)
 
 
