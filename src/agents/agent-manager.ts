@@ -33,6 +33,7 @@ import {
   type AgentSpawn,
   type LiveAgentSpawn,
   type LivePhase,
+  type SweptAgentSpawn,
   type StopInitiator,
   type WorktreeRetentionReason,
 } from "../types.js";
@@ -437,6 +438,22 @@ export class AgentManager {
   /** The runs that have a process, with the start time a watcher dates them by. */
   liveAgents(): LiveAgentSpawn[] {
     return this.listAgents(LIVE_AGENT_PHASES).filter(isLiveSpawn);
+  }
+
+  /**
+   * The runs a sweep can read: every live run, plus a settled run that
+   * delivered its own result. Only a completed run can start a new turn; a
+   * stopped run's process was stopped, and a failed one never had a turn. A
+   * settled run that starts working again is a new turn, and the sweep is what
+   * notices it.
+   */
+  watchedAgents(): SweptAgentSpawn[] {
+    return this.listAgents([...LIVE_AGENT_PHASES, "settled"]).filter(
+      (spawn): spawn is SweptAgentSpawn =>
+        spawn.lifecycle.phase === "settled"
+          ? spawn.lifecycle.status === "completed"
+          : this.isRunActive(spawn.id),
+    );
   }
 
   listAgents(phases: readonly AgentPhase[] = ALL_AGENT_PHASES): AgentSpawn[] {

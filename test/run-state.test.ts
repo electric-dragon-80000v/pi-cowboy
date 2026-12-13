@@ -441,15 +441,33 @@ describe("run-state observation", () => {
     expect(observeRunPhase(run, "running")).toBe(run);
   });
 
-  it("leaves every process that is not active untouched", () => {
+  it("leaves a run that never started untouched", () => {
     const stillQueued = queued();
     expect(observeRunPhase(stillQueued, "stalled")).toBe(stillQueued);
     const stillLaunching = launching();
     expect(observeRunPhase(stillLaunching, "blocked")).toBe(stillLaunching);
-    const settled = finishSettling(settlingCompleted());
-    expect(observeRunPhase(settled, "running")).toBe(settled);
     const dropped = dropRun(active(), NO_ARTIFACTS);
     expect(observeRunPhase(dropped, "stalled")).toBe(dropped);
+  });
+
+  it("returns a settled run to active when a sweep sees its pane working again", () => {
+    const settled = finishSettling(settlingCompleted());
+
+    expect(observeRunPhase(settled, "running")).toEqual({
+      process: {
+        kind: "active",
+        queuedAt: QUEUED_AT,
+        startedAt: STARTED_AT,
+        phase: "running",
+      },
+      shell: HELD,
+    });
+  });
+
+  it("never moves a settled run to stalled", () => {
+    const settled = finishSettling(settlingCompleted());
+
+    expect(observeRunPhase(settled, "stalled")).toBe(settled);
   });
 });
 

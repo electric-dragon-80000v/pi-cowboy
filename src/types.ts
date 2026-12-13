@@ -379,6 +379,18 @@ export function isLiveSpawn(spawn: AgentSpawn): spawn is LiveAgentSpawn {
 }
 
 /**
+ * A spawn the watchdog sweeps: a live run, or a settled run whose process is
+ * still supervised. A settled run's pane is still read, because a new turn can
+ * start after it delivers its result.
+ */
+export type SweptAgentSpawn = AgentSpawn & {
+  readonly lifecycle: Extract<
+    AgentLifecycleState,
+    { phase: LivePhase | "settled" }
+  >;
+};
+
+/**
  * Which plane a recorded spawn belongs to. Pane ids are per-multiplexer names,
  * so a record says which multiplexer minted its addresses: `owned` is the one
  * this session runs, `not-owned` is another's. The kind is read off the record

@@ -149,6 +149,21 @@ export function activateRun(state: RunState): RunState {
  */
 export function observeRunPhase(state: RunState, phase: LivePhase): RunState {
   if (state.shell === "dropped") return unchanged(state);
+  // A settled run is inactive: a quiet pane never stalls it, so a stalled
+  // reading is not a transition. A pane that starts working again is a new
+  // turn, so the run returns to the live phase that turn is in.
+  if (state.process.kind === "settled") {
+    if (!state.process.started || phase === "stalled") return unchanged(state);
+    return {
+      process: {
+        kind: "active",
+        queuedAt: state.process.queuedAt,
+        startedAt: state.process.startedAt,
+        phase,
+      },
+      shell: state.shell,
+    };
+  }
   if (state.process.kind !== "active") return unchanged(state);
   if (state.process.phase === phase) return unchanged(state);
   return {

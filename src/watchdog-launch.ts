@@ -28,12 +28,10 @@ export interface WatchdogSession {
 export function createSessionWatchdog(session: WatchdogSession): Watchdog {
   return createWatchdog({
     // A run still launching has a pane but no turn to watch yet, so its setup
-    // time must not spend the stall threshold the turn will need.
-    live: () =>
-      session
-        .manager()
-        .liveAgents()
-        .filter((spawn) => session.manager().isRunActive(spawn.id)),
+    // time must not spend the stall threshold the turn will need. A settled run
+    // whose process is still supervised is swept too: a new turn can start after
+    // it delivers.
+    live: () => session.manager().watchedAgents(),
     listPlacements: () => session.runtime().placements.listPlacements(),
     readReport: (resultFile) =>
       new FileDeliverable(resultFile).readDeliverable(),

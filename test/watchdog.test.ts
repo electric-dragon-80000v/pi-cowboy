@@ -23,6 +23,7 @@ import type {
   AgentLaunchState,
   LiveAgentSpawn,
   LivePhase,
+  SweptAgentSpawn,
 } from "../src/types.js";
 import type { DeliverableReport } from "../src/subagent/deliverable.js";
 import {
@@ -58,6 +59,25 @@ function spawn(
     },
     execution: { host },
   } as unknown as LiveAgentSpawn;
+}
+
+/**
+ * A settled spawn whose process is still supervised: quiet is not a stall, but a
+ * pane that starts working again is a new turn.
+ */
+function settled(id: string, host: AgentHostRef = HOST): SweptAgentSpawn {
+  return {
+    id,
+    lifecycle: {
+      phase: "settled",
+      startedAt: STARTED_AT,
+      status: "completed",
+      result: "done",
+      completedAt: STARTED_AT + 1,
+      launch: { resultFile: RESULT_FILE },
+    },
+    execution: { host },
+  } as unknown as SweptAgentSpawn;
 }
 
 /** The same spawn with no pane recorded: in flight, unreachable. */
@@ -261,6 +281,41 @@ describe("watchdog sweep", () => {
     expect(fakes.phases.get("A")).toBe("running");
     expect(fakes.phases.get("B")).toBe("blocked");
   });
+
+  it("promotes a settled run to running when its pane starts working again", async () => {
+    const setPhase = vi.fn();
+    const watchdog = createWatchdog({
+      stallThresholdMs: () => STALL_THRESHOLD_MS,
+      live: () => [settled("A")],
+      listPlacements: async () => [{ paneId: "w1:p1", state: "working" }],
+      readReport: async () => null,
+      setPhase,
+      pollingPeriodSeconds: () => 5,
+    });
+
+    await watchdog.sweep();
+
+    expect(setPhase).toHaveBeenCalledWith("A", "running");
+  });
+
+  it.each(["idle", "done", "error"] as const)(
+    "leaves a settled run settled on a quiet pane (%s)",
+    async (state) => {
+      const setPhase = vi.fn();
+      const watchdog = createWatchdog({
+        stallThresholdMs: () => STALL_THRESHOLD_MS,
+        live: () => [settled("A")],
+        listPlacements: async () => [{ paneId: "w1:p1", state }],
+        readReport: async () => null,
+        setPhase,
+        pollingPeriodSeconds: () => 5,
+      });
+
+      await watchdog.sweep();
+
+      expect(setPhase).not.toHaveBeenCalled();
+    },
+  );
 
   it("commits nothing when the reading matches the phase the run already has", async () => {
     const setPhase = vi.fn();

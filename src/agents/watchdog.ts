@@ -2,8 +2,9 @@
  * watchdog.ts — the sweep that keeps every live run's phase current.
  *
  * Nothing else in the extension reads the pane of a run that is not settling.
- * The sweep reads every live run, foreground or background, since the phase
- * belongs to the run and not to whoever is waiting for it. It reads the whole
+ * The sweep reads every live run, foreground or background, and every settled
+ * run whose process is still supervised, since the phase belongs to the run and
+ * not to whoever is waiting for it. It reads the whole
  * fleet of panes in one multiplexer call and writes what it saw back through
  * the run state. It never steers, stops or starts anything.
  *
@@ -19,7 +20,7 @@
  */
 
 import type { DeliverableReport } from "../subagent/deliverable.js";
-import type { AgentLaunchState, LiveAgentSpawn, LivePhase } from "../types.js";
+import type { AgentLaunchState, LivePhase, SweptAgentSpawn } from "../types.js";
 import { createLogger } from "../logger.js";
 import { errorMessage } from "../utils.js";
 import {
@@ -110,10 +111,11 @@ export function nextPhase(
 
 export interface WatchdogDeps {
   /**
-   * Every run whose phase is live and whose process is active. A run still
-   * launching has a pane but no turn yet, and is left to its launch.
+   * Every run whose process is active: a live run, or a settled one still
+   * supervised. A run still launching has a pane but no turn yet, and is left
+   * to its launch.
    */
-  live(): readonly LiveAgentSpawn[];
+  live(): readonly SweptAgentSpawn[];
   /**
    * Every placement the multiplexer reports, read once for the whole fleet, so
    * a sweep costs one call whatever the number of runs. A throw means the fleet
@@ -144,7 +146,7 @@ export interface Watchdog {
 }
 
 /** The launch a run carries, or undefined before it placed a result file. */
-function launchOf(spawn: LiveAgentSpawn): AgentLaunchState | undefined {
+function launchOf(spawn: SweptAgentSpawn): AgentLaunchState | undefined {
   const { lifecycle } = spawn;
   return "launch" in lifecycle ? lifecycle.launch : undefined;
 }
@@ -182,7 +184,7 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
    * delivered report belongs to an earlier turn, and reading it as this turn's
    * would hide every silence that follows a delivery.
    */
-  const reportIsNews = async (spawn: LiveAgentSpawn): Promise<boolean> => {
+  const reportIsNews = async (spawn: SweptAgentSpawn): Promise<boolean> => {
     const launch = launchOf(spawn);
     if (launch === undefined) return false;
     const report = await deps.readReport(launch.resultFile);
@@ -190,7 +192,7 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
   };
 
   const sweepRun = async (
-    spawn: LiveAgentSpawn,
+    spawn: SweptAgentSpawn,
     state: HostObservation["state"],
     at: number,
     runEpoch: number,
@@ -199,6 +201,19 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
     // A pane the multiplexer cannot read is not evidence of anything.
     if (seen === "unreadable") return;
     const thresholdMs = deps.stallThresholdMs();
+    // A settled run has already delivered its result, so its silence is not a
+    // stall: it is inactive, like a completed turn. Only a pane that starts
+    // working again is news. That turn is live, so the run is promoted to it and
+    // can settle or stall later like any other turn. A quiet settled run keeps
+    // its phase, and its stale quiet clock is dropped.
+    if (spawn.lifecycle.phase === "settled") {
+      lastWorking.delete(spawn.id);
+      if (seen !== "alive") return;
+      const reading = nextPhase(state, false, 0, thresholdMs);
+      if (epoch !== runEpoch) return;
+      if (reading.kind === "phase") deps.setPhase(spawn.id, reading.phase);
+      return;
+    }
     // A turn the sweep has not seen before — a first sight, or a run revived or
     // handed over — starts its own threshold, so the turn it replaced cannot
     // spend it. A run seen alive restarts it, so the silence after an answer
@@ -237,7 +252,7 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
    * observation, never the rest of the sweep's.
    */
   const sweepOne = async (
-    spawn: LiveAgentSpawn,
+    spawn: SweptAgentSpawn,
     state: HostObservation["state"],
     at: number,
     runEpoch: number,
@@ -258,7 +273,7 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
    * and the sweep both use this definition.
    */
   const readableRuns = (): readonly {
-    spawn: LiveAgentSpawn;
+    spawn: SweptAgentSpawn;
     ref: AgentHostRef;
   }[] =>
     deps.live().flatMap((spawn) => {
