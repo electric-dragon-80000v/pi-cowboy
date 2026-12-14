@@ -131,6 +131,9 @@ function scriptGitGitRepo(): void {
       if (args[0] === "worktree" && args[1] === "list") {
         return { code: 0, stdout: GIT_WORKTREES, stderr: "" };
       }
+      if (args[0] === "for-each-ref") {
+        return { code: 0, stdout: "main\nrelease/2.0\n", stderr: "" };
+      }
       return { code: 1, stdout: "", stderr: "unsupported" };
     },
   });
@@ -1367,6 +1370,61 @@ describe("Spawn wizard — worktree picker", () => {
     await toSpawnOptions(session);
 
     expect(session.rows().map((row) => row.label)).not.toContain("Worktree");
+  });
+});
+
+describe("Spawn wizard — base branch", () => {
+  it("offers the default base and lists the repo's branches", async () => {
+    setup({ gitRepo: true });
+    const session = openWizard();
+    await toSpawnOptions(session);
+
+    // The main checkout's own branch is what an unset base means.
+    expect(session.rows()).toContainEqual({
+      label: "Base branch",
+      value: "Default (main)",
+    });
+
+    session.open("Base branch");
+    await session.settle();
+    expect(session.text()).toContain("Default (main)");
+    expect(session.text()).toContain("release/2.0");
+  });
+
+  it("starts the new worktree from the picked base", async () => {
+    setup({ gitRepo: true });
+    const session = openWizard();
+    await toSpawnOptions(session);
+
+    session.open("Base branch");
+    await session.settle();
+    session.open("release/2.0");
+    await session.settle();
+    expect(session.rows()).toContainEqual({
+      label: "Base branch",
+      value: "release/2.0",
+    });
+
+    await spawnWith(session, { name: "cow-my-thing", prompt: "Do the thing" });
+
+    expect(allocateMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ base: "release/2.0" }),
+    );
+  });
+
+  it("takes the base away when the spawn does not create a worktree", async () => {
+    setup({ gitRepo: true });
+    const session = openWizard();
+    await toSpawnOptions(session);
+    expect(session.rows().map((row) => row.label)).toContain("Base branch");
+
+    session.open("Worktree");
+    await session.settle();
+    session.open("Inherits parent cwd");
+    await session.settle();
+
+    expect(session.rows().map((row) => row.label)).not.toContain("Base branch");
   });
 });
 

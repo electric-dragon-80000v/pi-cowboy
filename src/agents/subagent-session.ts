@@ -1104,6 +1104,7 @@ export class SubagentSession {
             taskSlug: options.taskSlug,
             worktreeRoot: getStore().agent.worktreeRoot,
             branchPrefix: getStore().agent.worktreePrefix,
+            base: options.worktree.base,
             materialization: getWorktreeMaterialization(),
             notify: (message, kind) => ctx.ui.notify(message, kind),
           });

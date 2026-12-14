@@ -65,6 +65,8 @@ function cowboyAgentsSchemaWithTypes(
       harness_type:
         CowboyAgentsSchema.properties.agents.items.properties.harness_type,
       worktree: Type.Optional(CowboyAgentWorktree),
+      base_branch:
+        CowboyAgentsSchema.properties.agents.items.properties.base_branch,
     },
     { additionalProperties: false, required: ["prompt", "task_name"] },
   );
@@ -78,11 +80,13 @@ function cowboyAgentsSchemaWithTypes(
 }
 
 /**
- * The tool description. It names the `worktree` target, which is why it also
- * asks the caller to leave every optional parameter alone.
+ * The tool description: the batch contract, the report the agent writes for the
+ * caller, the non-blocking delivery, and the rule that an optional field stays
+ * unset unless the user asked for a value — `base_branch` is the one whose
+ * default a context may override.
  */
 const AGENT_TOOL_DESCRIPTION =
-  "Delegate one or more tasks to agents. Each agent gets a fresh pi process and, by default, an isolated worktree — pass a single-item `agents` array to delegate one task, or several to launch them in one call. Every item in `agents` requires its own short `task_name`; a name used twice in one call is rejected before anything spawns. Each agent is instructed to write its complete final response to a report file when it finishes — do not repeat reporting instructions in the `prompt`. Delegation is NON-BLOCKING: the call returns immediately with one agent id per item, and each result is delivered to you as a message when that agent settles — do not poll, do not re-delegate the task, do not duplicate the work. Always omit optional parameters the user did not explicitly ask for — `agent_type`, `model`, `harness_type`, and `worktree` each take this session's configured default when unset, so never guess or fill them in on the user's behalf. When an agent settles, the completion message names its branch when it has one and says whether the worktree is kept and why. Merge the settled branch with merge_cowboy_branch when the work is good (or reject it), then call cleanup_cowboy_agent to remove it.";
+  "Delegate one or more tasks to subagents. Each runs in its own process and, by default, an isolated git worktree.\n\n- Non-blocking: returns agent IDs immediately and delivers each result as a message on settlement. Do not poll, re-delegate, or duplicate the work.\n- Inputs: use a unique, short `task_name` per item (duplicates reject the call). Do not add reporting instructions to `prompt`—agents are automatically instructed to write their final report.\n- Optional fields: leave unset (`null` or omitted) unless explicitly requested so session defaults apply; new worktrees start from the main checkout's HEAD unless context clearly requires another `base_branch`.\n- Follow-up: when an agent settles, merge accepted branches with `merge_cowboy_branch`, then clean up with `cleanup_cowboy_agent`.";
 
 /** Re-registers the agent tool once the session's agent types are known. */
 export function registerAgentTool(pi: ExtensionAPI): void {

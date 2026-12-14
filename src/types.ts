@@ -571,9 +571,11 @@ export type WorktreeRetentionReason =
  * adopted at launch) and removed on cleanup; `picked` ones pre-existed — the
  * run works inside them but never owns them, so cleanup leaves them alone.
  * The producer records the ownership it knows; nothing derives it later.
+ * `base` is a creation coordinate of an owned checkout — the ref its branch
+ * starts from — and is absent for the default (the main checkout's HEAD).
  */
 export type AgentWorktree =
-  | { kind: "owned"; path: string; branch: string }
+  | { kind: "owned"; path: string; branch: string; base?: string }
   | { kind: "picked"; path: string; branch: string };
 
 interface AgentDisplayInfo {

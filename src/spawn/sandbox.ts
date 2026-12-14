@@ -99,6 +99,8 @@ export interface SandboxRequest {
   parentCwd: string;
   /** Configured worktree root; relative values resolve against the repo root. */
   worktreeRoot: string | undefined;
+  /** Ref a new worktree starts from; absent means the main checkout's current commit. */
+  base?: string;
   materialization: WorktreeMaterialization;
   /** Whether the new worktree starts dirty with a dirty parent's WIP; the caller resolves it. */
   dirtyCheckout: WorktreeCheckoutType;
@@ -128,6 +130,8 @@ export interface AdoptWorktreeRequest {
   /** Absolute path the worktree occupies; the caller resolved it under the worktree root. */
   path: string;
   branch: string;
+  /** Ref the checkout starts from; absent means the main checkout's current commit. */
+  base?: string;
   materialization: WorktreeMaterialization;
   /** Whether the new checkout starts dirty with a dirty parent's WIP; the caller resolves it. */
   dirtyCheckout: WorktreeCheckoutType;
@@ -190,6 +194,8 @@ export interface OwnedCheckoutRequest {
   readonly worktreeRoot: string | undefined;
   /** The configured `agent.worktreePrefix` for the generated name; may be empty. */
   readonly branchPrefix: string;
+  /** Ref a new worktree starts from; absent means the main checkout's current commit. */
+  readonly base?: string;
   readonly materialization: WorktreeMaterialization;
   /** UI sink for the allocation's warnings. */
   readonly notify: (message: string, kind: "warning") => void;
@@ -225,6 +231,7 @@ export async function provisionOwnedCheckout(
     },
     parentCwd: request.parentCwd,
     worktreeRoot: request.worktreeRoot,
+    ...(request.base === undefined ? {} : { base: request.base }),
     materialization: request.materialization,
     dirtyCheckout: resolveWorktreeCheckoutType(request.agentType),
     notify: request.notify,
@@ -274,6 +281,7 @@ export class AgentSandbox {
       naming,
       parentCwd,
       worktreeRoot,
+      base,
       materialization,
       dirtyCheckout,
       notify,
@@ -306,6 +314,7 @@ export class AgentSandbox {
       repoCwd: repoRoot,
       path: path.join(resolveWorktreeRoot(worktreeRoot, repoRoot), branch),
       branch,
+      ...(base === undefined ? {} : { base }),
       materialization,
       dirtyCheckout,
       notify,
@@ -469,6 +478,7 @@ async function adoptWorktree(
     repoCwd,
     path: target,
     branch,
+    base,
     materialization,
     dirtyCheckout,
     notify,
@@ -488,6 +498,7 @@ async function adoptWorktree(
         repoCwd,
         path: target,
         branch,
+        ...(base === undefined ? {} : { base }),
         materialization,
         dirtyCheckout,
         notify,

@@ -118,7 +118,7 @@ describe("cowboy_agent registration", () => {
     expect(tool.parameters.required).toEqual(["agents"]);
   });
 
-  it.each(["agent_type", "model", "harness_type"])(
+  it.each(["agent_type", "model", "harness_type", "base_branch"])(
     "exposes per-item `%s` as an optional nullable string, never required",
     (key) => {
       const tool = captureAgentTool();
@@ -130,7 +130,7 @@ describe("cowboy_agent registration", () => {
     },
   );
 
-  it.each(["agent_type", "model", "harness_type"])(
+  it.each(["agent_type", "model", "harness_type", "base_branch"])(
     "names null as the unset default in `%s`'s description",
     (key) => {
       const tool = captureAgentTool();
@@ -165,9 +165,9 @@ describe("cowboy_agent registration", () => {
       ),
     ).toBe(true);
     expect(itemRequired(tool) ?? []).not.toContain("worktree");
-    expect(tool.description).toContain("`worktree`");
+    expect(tool.description).toContain("isolated git worktree");
     expect(tool.description).toContain(
-      "Always omit optional parameters the user did not explicitly ask for",
+      "leave unset (`null` or omitted) unless explicitly requested",
     );
 
     const description =
@@ -177,6 +177,23 @@ describe("cowboy_agent registration", () => {
     expect(description).toContain('"inherit"');
     expect(description).toContain("path");
     expect(description).toContain("default");
+  });
+
+  it("documents `base_branch` as the optional start point of a new worktree, default and all", () => {
+    const tool = captureAgentTool();
+    const description =
+      stringMember(itemProperties(tool)?.base_branch)?.description ?? "";
+    expect(description).toMatch(/^Optional\b/);
+    expect(description).toContain("new worktree");
+    // The default is the main checkout's branch, and the caller leaves it unset.
+    expect(description).toContain("main checkout's current branch");
+    expect(description).toContain("as a local branch name");
+    expect(description).toContain("should not be specified");
+    expect(description).toContain('"inherit"');
+    expect(tool.description).toContain("`base_branch`");
+    expect(tool.description).toContain(
+      "unless context clearly requires another `base_branch`",
+    );
   });
 
   it("documents `harness_type` as the override, listing the harnesses and the no-fallback rule", () => {
@@ -214,15 +231,18 @@ describe("cowboy_agent registration", () => {
     expect(description).toContain("continue where the failed attempt left off");
   });
 
-  it("advertises batching, the cross-field rule, and the report file in the long description", () => {
+  it("advertises batching, the report the agent writes, and the follow-up steps", () => {
     const tool = captureAgentTool();
-    expect(tool.description).toContain("`agents`");
-    expect(tool.description).toContain("single-item");
+    expect(tool.description).toContain("one or more tasks to subagents");
+    expect(tool.description).toContain("`task_name`");
     // The subagent is told to write its own deliverable; the orchestrator must not repeat that.
-    expect(tool.description).toContain("report file");
-    expect(tool.description).toContain("do not repeat reporting instructions");
-    // Delegation is always non-blocking now.
-    expect(tool.description).toContain("NON-BLOCKING");
+    expect(tool.description).toContain(
+      "Do not add reporting instructions to `prompt`",
+    );
+    // Delegation is always non-blocking.
+    expect(tool.description).toContain("Non-blocking");
+    expect(tool.description).toContain("merge_cowboy_branch");
+    expect(tool.description).toContain("cleanup_cowboy_agent");
   });
 
   it("forbids extra properties at the call level and on each item", () => {

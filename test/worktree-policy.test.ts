@@ -19,6 +19,7 @@ import {
   isExtensionWorktree,
   isWorktreeCheckoutType,
   isWorktreeMaterialization,
+  parseBaseBranch,
   parseWorktreeCheckoutType,
   parseWorktreeMaterialization,
   parseWorktreeRequest,
@@ -271,6 +272,24 @@ describe("worktree target request", () => {
     "rejects the unusable target %o",
     (value) => {
       expect(() => parseWorktreeRequest(value)).toThrow(/Invalid `worktree`/);
+    },
+  );
+});
+
+describe("base branch", () => {
+  it("leaves an omitted or null base unset, so the spawn uses the default", () => {
+    expect(parseBaseBranch(undefined)).toBeUndefined();
+    expect(parseBaseBranch(null)).toBeUndefined();
+  });
+
+  it("trims a named branch", () => {
+    expect(parseBaseBranch("  release/2.0 ")).toBe("release/2.0");
+  });
+
+  it.each(["", "   ", 42, {}, []])(
+    "rejects the unusable base %o before anything spawns",
+    (value) => {
+      expect(() => parseBaseBranch(value)).toThrow(/base_branch/);
     },
   );
 });

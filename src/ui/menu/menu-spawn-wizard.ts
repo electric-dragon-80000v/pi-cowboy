@@ -63,12 +63,14 @@ export function spawnWizardLevel(
     const allocateWorktree = async (
       branch: string,
       agentType: string,
+      base: string | undefined,
     ): Promise<AgentSandbox | undefined> => {
       try {
         return await AgentSandbox.allocate(getPiInstance(), {
           naming: { kind: "explicit", branch },
           parentCwd,
           worktreeRoot: store.agent.worktreeRoot,
+          ...(base === undefined ? {} : { base }),
           materialization: getWorktreeMaterialization(),
           dirtyCheckout: resolveWorktreeCheckoutType(agentType),
           notify: (message, kind) => ctx.ui.notify(message, kind),
@@ -103,7 +105,11 @@ export function spawnWizardLevel(
       );
       let sandbox: AgentSandbox | undefined;
       if (worktree.kind === "new") {
-        sandbox = await allocateWorktree(worktree.branch, configuration.type);
+        sandbox = await allocateWorktree(
+          worktree.branch,
+          configuration.type,
+          worktree.base,
+        );
         if (!sandbox) return;
       }
 
@@ -190,7 +196,13 @@ export function spawnWizardLevel(
           store.agent.worktreePrefix,
         );
         if (branch === undefined) return;
-        worktree = { kind: "new", branch };
+        worktree = {
+          kind: "new",
+          branch,
+          ...(configuration.worktreeChoice.base === undefined
+            ? {}
+            : { base: configuration.worktreeChoice.base }),
+        };
       } else {
         worktree = configuration.worktreeChoice;
       }

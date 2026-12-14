@@ -129,7 +129,8 @@ export function isWorktreeCheckoutType(
 /**
  * A caller's worktree target before its facts are resolved.
  *  - "new": a fresh worktree named from the task slug and spawn id, provisioned
- *    when the run launches.
+ *    when the run launches, optionally starting from `base` instead of the
+ *    branch the main checkout has checked out.
  *  - "inherit": the parent session cwd; the run has no worktree of its own.
  *  - "picked": an existing checkout named by path; the run works inside it but
  *    never owns it.
@@ -137,20 +138,25 @@ export function isWorktreeCheckoutType(
  * spawn menu offer one vocabulary rather than two.
  */
 export type WorktreeRequest =
-  { kind: "new" } | { kind: "inherit" } | { kind: "picked"; path: string };
+  | { kind: "new"; base?: string }
+  | { kind: "inherit" }
+  | { kind: "picked"; path: string };
 
 /**
  * A worktree target with its facts resolved: a picked checkout carries the
- * branch git reports for it, never a branch a caller supplied.
+ * branch git reports for it, never a branch a caller supplied, and a new one
+ * carries the base branch the checkout starts from (absent = the branch the
+ * main checkout has checked out).
  */
 export type WorktreeSelection =
-  | { kind: "new" }
+  | { kind: "new"; base?: string }
   | { kind: "inherit" }
   | { kind: "picked"; path: string; branch: string };
 
 /** The target once the run has named a new worktree; every arm is launch-ready. */
 export type ResolvedWorktree =
-  { kind: "new"; branch: string } | Exclude<WorktreeSelection, { kind: "new" }>;
+  | { kind: "new"; branch: string; base?: string }
+  | Exclude<WorktreeSelection, { kind: "new" }>;
 
 /** The branch a run in this worktree lands on; a detached checkout is named by its directory. */
 export function worktreeBranchOf(entry: {
@@ -179,6 +185,23 @@ export function parseWorktreeRequest(value: unknown): WorktreeRequest {
   throw new Error(
     'Invalid `worktree`: pass "new", "inherit", or { "path": "/absolute/checkout" }. Nothing was spawned.',
   );
+}
+
+/**
+ * Parse the tool's `base_branch` input: the local branch a new worktree starts
+ * from, or undefined for the branch the main checkout has checked out.
+ * An empty name is a caller mistake, not a default, so it throws before
+ * anything spawns.
+ */
+export function parseBaseBranch(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const base = typeof value === "string" ? value.trim() : "";
+  if (base === "") {
+    throw new Error(
+      "Invalid `base_branch`: pass a branch name, or omit it to start from the main checkout's current branch. Nothing was spawned.",
+    );
+  }
+  return base;
 }
 
 /** Max words in a task slug (fits small UI elements). */

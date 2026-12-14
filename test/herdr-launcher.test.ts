@@ -10,11 +10,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   deleteCreatedBranchMock,
+  gitProbeMock,
   gitRunMock,
   materializeWorktreeMock,
   removeGitWorktreeMock,
 } = vi.hoisted(() => ({
   deleteCreatedBranchMock: vi.fn(),
+  gitProbeMock: vi.fn(),
   gitRunMock: vi.fn(),
   materializeWorktreeMock: vi.fn(),
   removeGitWorktreeMock: vi.fn(),
@@ -25,6 +27,7 @@ vi.mock("../src/infrastructure/git-client.js", async (importOriginal) => ({
     typeof import("../src/infrastructure/git-client.js")
   >()),
   deleteCreatedBranch: deleteCreatedBranchMock,
+  gitProbe: gitProbeMock,
   gitRun: gitRunMock,
   materializeWorktree: materializeWorktreeMock,
   removeGitWorktree: removeGitWorktreeMock,
@@ -51,6 +54,96 @@ function cannedAddFailure(branchExisted: boolean): void {
     },
   );
 }
+
+/** The add and the branch check succeed; `gitProbe` answers HEAD and the base as named commits. */
+function cannedBase(head: string, baseCommit: string): void {
+  gitRunMock.mockImplementation(
+    async (_pi: ExtensionAPI, args: readonly string[]) =>
+      args[0] === "rev-parse"
+        ? { code: 1, stdout: "", stderr: "" }
+        : { code: 0, stdout: "", stderr: "" },
+  );
+  gitProbeMock.mockImplementation(
+    async (_pi: ExtensionAPI, args: readonly string[]) => {
+      if (args[0] === "branch") return "cow-feature";
+      return args[args.length - 1] === "HEAD" ? head : baseCommit;
+    },
+  );
+}
+
+/** The `worktree add` arguments the launcher ran, in order. */
+function addArgs(): string[] | undefined {
+  return gitRunMock.mock.calls
+    .map(([, args]) => args as string[])
+    .find((args) => args[0] === "worktree" && args[1] === "add");
+}
+
+describe("createWorktreeCheckout from another base", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    deleteCreatedBranchMock.mockResolvedValue({ kind: "deleted" });
+    materializeWorktreeMock.mockResolvedValue({ kind: "checkout" });
+  });
+
+  it("checks the worktree out from that base, not from the parent working tree", async () => {
+    cannedBase("head-sha", "other-sha");
+    const notify = vi.fn();
+
+    await createWorktreeCheckout(pi, {
+      repoCwd: "/repo",
+      path: "/wt",
+      branch: "cow-feature",
+      base: "release/2.0",
+      materialization: "copy-on-write",
+      dirtyCheckout: "dirty",
+      notify,
+    });
+
+    // The add names the base, and git's own checkout is what lays the tree down:
+    // the parent's working tree is the tree of a different commit.
+    expect(addArgs()).toEqual([
+      "worktree",
+      "add",
+      "-b",
+      "cow-feature",
+      "/wt",
+      "release/2.0",
+    ]);
+    expect(materializeWorktreeMock).toHaveBeenCalledWith(
+      pi,
+      "/wt",
+      "checkout",
+      "clean",
+    );
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringContaining('Base "release/2.0" is not the main checkout'),
+      "warning",
+    );
+  });
+
+  it("keeps the requested materialization when the base is the main checkout's HEAD", async () => {
+    cannedBase("same-sha", "same-sha");
+    const notify = vi.fn();
+
+    await createWorktreeCheckout(pi, {
+      repoCwd: "/repo",
+      path: "/wt",
+      branch: "cow-feature",
+      base: "main",
+      materialization: "copy-on-write",
+      dirtyCheckout: "dirty",
+      notify,
+    });
+
+    expect(materializeWorktreeMock).toHaveBeenCalledWith(
+      pi,
+      "/wt",
+      "copy-on-write",
+      "dirty",
+    );
+    expect(notify).not.toHaveBeenCalled();
+  });
+});
 
 describe("createWorktreeCheckout when the add fails", () => {
   beforeEach(() => {

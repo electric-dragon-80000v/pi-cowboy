@@ -445,6 +445,8 @@ const WorktreeSchema = z.object({
   kind: z.enum(["owned", "picked"]),
   path: SafePathSchema,
   branch: z.string(),
+  // A ref name, not a path: it reaches `git worktree add`, never the filesystem.
+  base: z.string().min(1).optional(),
 });
 
 const InvocationSchema = z.object({

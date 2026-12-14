@@ -648,6 +648,62 @@ describe.each(CHECKOUT_ONLY)(
   },
 );
 
+// A base is a commit the parent working tree does not hold: the checkout must
+// be git's own, whatever materialization was asked for.
+describe("createWorktreeCheckout from another base", () => {
+  let tmp: string | undefined;
+
+  afterEach(() => {
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
+    tmp = undefined;
+  });
+
+  it("starts the branch at the base commit, not at the main checkout's HEAD", async () => {
+    tmp = mkdtempSync(join(tmpdir(), "herdr-create-base-"));
+    const repo = await makeRepoWithIgnoredState(tmp);
+    // A branch whose tree differs from main's.
+    await execFileAsync("git", ["checkout", "-q", "-b", "release"], {
+      cwd: repo,
+    });
+    writeFileSync(join(repo, "tracked.txt"), "from release\n");
+    await execFileAsync("git", ["commit", "-qam", "release"], { cwd: repo });
+    await execFileAsync("git", ["checkout", "-q", "main"], { cwd: repo });
+
+    const wt = join(tmp, "wt");
+    const herdrCalls: string[][] = [];
+    const notifications: Array<{ message: string; kind: string }> = [];
+    const pi = hybridPi(herdrOpenResponse(wt, "cow-feature"), herdrCalls);
+
+    const created = await createWorktreeCheckout(pi, {
+      repoCwd: repo,
+      path: wt,
+      branch: "cow-feature",
+      base: "release",
+      materialization: "copy-on-write",
+      notify: (message, kind) => notifications.push({ message, kind }),
+    });
+
+    expect(created.materialization).toEqual({ kind: "checkout" });
+    // The worktree is the base's tree, clean, and the parent never moved.
+    expect(await gitStatus(wt)).toBe("");
+    expect(readFileSync(join(wt, "tracked.txt"), "utf8")).toBe(
+      "from release\n",
+    );
+    expect(await gitStatus(repo)).toBe("");
+    const current = await execFileAsync("git", ["branch", "--show-current"], {
+      cwd: repo,
+    });
+    expect(current.stdout.trim()).toBe("main");
+    // The tree is not the parent's, and the spawn says so rather than leave it implied.
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]!.kind).toBe("warning");
+    expect(notifications[0]!.message).toContain(
+      "is not the main checkout's HEAD",
+    );
+    expect(herdrCalls).toEqual([]);
+  });
+});
+
 // The collision guard fails at `git worktree add`, before any materialization,
 // so it holds for every strategy and needs no clone-capable volume.
 describe.each(MATERIALIZATIONS)(

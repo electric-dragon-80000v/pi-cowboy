@@ -197,6 +197,7 @@ Opens the manual spawn wizard (`Spawn Options`).
 | `Fork session`   | `Yes` forks the parent session's conversation context into the spawned agent.                                                                                                                                                                                                                                                                 |
 | `Orchestrate`    | `auto` (the default) has the agent write its result file when the task ends, updating it as it commits. `manual` still names the result file but has the agent write it only when the user explicitly asks; the spawn stays tracked and unsettled until it reports or is stopped. The selected orchestrator's guidance applies in both modes. |
 | `Worktree`       | Chooses where the agent works (shown only when inside a Git repository).                                                                                                                                                                                                                                                                      |
+| `Base branch`    | The base branch, by default it is the active branch in the active worktree (shown only when `Worktree` is `New worktree`).                                                                                                                                                                                                                    |
 | `Thinking level` | Reasoning effort for this spawn. The list follows the selected harness's model, and `None` uses the template, configured default, or parent session's level. See [`agent.defaultThinking`](Configuration.md#agentdefaultthinking) and [`thinking`](Agent%20Templates.md).                                                                     |
 | `Description`    | Short label shown in the status list. If left blank, `pi-cowboy` derives one from the first line of the prompt.                                                                                                                                                                                                                               |
 
@@ -207,6 +208,8 @@ The `Worktree` row offers:
 | `New worktree`         | Creates a dedicated worktree and branch using the name you enter after selecting `Spawn`.                                           |
 | `Inherits parent cwd`  | Runs the agent directly in the parent session's working directory.                                                                  |
 | Existing worktree rows | Runs the agent inside an existing linked worktree without taking ownership of it. Each row shows the worktree's checked-out branch. |
+
+The new branch still takes its own name (`cow-<task>-<id>`, or the name you type); `Base branch` only decides which commit it starts from. A base other than the main checkout's current branch is checked out by git itself, so nothing uncommitted from the parent working tree is carried over.
 
 ## `/cowboy worktree`
 

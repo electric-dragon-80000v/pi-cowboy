@@ -57,7 +57,9 @@ import {
 import { NO_LEVEL_ID } from "./submenus/thinking-select.js";
 import { spawnChoices, THINKING_LEVEL_ROW_ID } from "./spawn-choice.js";
 import {
+  buildBaseBranchRow,
   buildWorktreeRow,
+  loadBranchChoices,
   loadWorktreeChoices,
   type WorktreePick,
 } from "./menu-spawn-worktree.js";
@@ -117,6 +119,12 @@ export async function buildSpawnOptions(
   const session = getSessionCtx();
   // No cwd, or a cwd outside git, leaves the screen without a Worktree row.
   const worktrees = await loadWorktreeChoices(getPiInstance(), session.cwd);
+  // The base rides the same repo probe: it only applies to a new worktree.
+  const branches = await loadBranchChoices(
+    getPiInstance(),
+    session.cwd,
+    worktrees,
+  );
 
   const store = getStore();
   const parentModelId = session.model
@@ -174,6 +182,9 @@ export async function buildSpawnOptions(
   let worktreeChoice: WorktreePick = worktrees
     ? { kind: "new" }
     : { kind: "inherit" };
+  // Absent means the main checkout's current branch, which is what an unset
+  // base is; it is only ever attached to a new worktree.
+  let baseBranch: string | undefined;
   let currentDescription = "";
 
   /** Launch defaults follow the type, the harness included: its template names one first. */
@@ -221,7 +232,10 @@ export async function buildSpawnOptions(
             harness: selectedHarness,
             modelChoice:
               result.kind === "chosen" ? result.modelChoice : undefined,
-            worktreeChoice,
+            worktreeChoice:
+              worktreeChoice.kind === "new" && baseBranch !== undefined
+                ? { kind: "new", base: baseBranch }
+                : worktreeChoice,
             description: currentDescription,
             fork: forkState,
             runInBackground: currentBackground,
@@ -354,6 +368,20 @@ export async function buildSpawnOptions(
               theme,
               onPick: (pick) => {
                 worktreeChoice = pick;
+                // The base applies to a new worktree alone, so its row comes
+                // and goes with this choice.
+                rebuild?.(buildItems());
+              },
+            }),
+          ]
+        : []),
+      ...(branches && worktreeChoice.kind === "new"
+        ? [
+            buildBaseBranchRow(branches, {
+              current: baseBranch,
+              theme,
+              onPick: (base) => {
+                baseBranch = base;
               },
             }),
           ]

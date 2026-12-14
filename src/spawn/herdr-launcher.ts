@@ -41,6 +41,28 @@ async function branchExisted(
   return probe.code === 0;
 }
 
+/**
+ * Whether `base` names the commit the main checkout has checked out. Copy-on-write
+ * materializes a worktree by cloning that working tree, so it reproduces the main
+ * checkout's HEAD and nothing else; any other base needs git's own checkout of the
+ * commit it names. A probe that cannot answer is not the same tree.
+ */
+async function baseIsMainHead(
+  pi: ExtensionAPI,
+  mainRoot: string,
+  base: string,
+): Promise<boolean> {
+  const [head, wanted] = await Promise.all([
+    gitProbe(pi, ["rev-parse", "--verify", "--quiet", "HEAD"], mainRoot),
+    gitProbe(
+      pi,
+      ["rev-parse", "--verify", "--quiet", `refs/heads/${base}`],
+      mainRoot,
+    ),
+  ]);
+  return head !== undefined && wanted !== undefined && head === wanted;
+}
+
 /** A created git worktree checkout, before host adoption. */
 export interface WorktreeCheckout {
   path: string;
@@ -60,7 +82,11 @@ export interface CreateWorktreeOptions {
   path: string;
   /** Branch to create and check out; the caller owns its grammar, git refuses an unusable one. */
   branch: string;
-  /** Base ref the new branch starts from; default "HEAD". */
+  /**
+   * Local branch the new branch starts from; default "HEAD" (the main
+   * checkout's own commit). A base at any other commit is materialized by git's
+   * own checkout, because the parent working tree is that of HEAD.
+   */
   base?: string;
   /** Working-tree materialization; drives both the add args and the materialization step. */
   materialization?: WorktreeMaterialization;
@@ -81,9 +107,26 @@ export async function createWorktreeCheckout(
   // Herdr rejects a linked worktree as the adoption source: start from the main checkout.
   const mainRoot = await resolveMainCheckout(pi, options.repoCwd);
   const wtPath = path.resolve(options.path);
-  const materializationStrategy =
+  const requestedStrategy =
     options.materialization ?? DEFAULT_WORKTREE_MATERIALIZATION;
-  const dirtyCheckout = options.dirtyCheckout ?? DEFAULT_WORKTREE_CHECKOUT_TYPE;
+  const requestedDirty =
+    options.dirtyCheckout ?? DEFAULT_WORKTREE_CHECKOUT_TYPE;
+  // A base other than the main checkout's own HEAD has no parent working tree to
+  // copy: git's own checkout of that commit is the only tree that matches it.
+  const parentTreeApplies =
+    options.base === undefined ||
+    options.base === "HEAD" ||
+    (await baseIsMainHead(pi, mainRoot, options.base));
+  if (!parentTreeApplies) {
+    options.notify?.(
+      `[cowboy] Base "${options.base}" is not the main checkout's HEAD, so the worktree was checked out from it directly — nothing was copied from the parent working tree.`,
+      "warning",
+    );
+  }
+  const materializationStrategy = parentTreeApplies
+    ? requestedStrategy
+    : "checkout";
+  const dirtyCheckout = parentTreeApplies ? requestedDirty : "clean";
 
   // Copy-on-write adds with `--no-checkout`; materializeWorktree below populates the tree.
   const existedBefore = await branchExisted(pi, mainRoot, branch);

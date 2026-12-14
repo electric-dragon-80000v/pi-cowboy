@@ -28,6 +28,9 @@ const MODEL_DESCRIPTION =
 
 const HARNESS_TYPE_DESCRIPTION = `Optional harness that launches THIS agent, overriding the agent template's harness_type and the configured default harness. Available: the built-in harnesses (${HARNESS_IDS.join(", ")}) and any harness a plugin registered in this session. Omit it, or pass null, to leave it unset and use the agent template's harness_type, then the configured default — never pass a harness the user did not ask for. A harness this session did not register, or this machine cannot launch, fails the call before anything is spawned — unlike the configured default, an explicit request never falls back to pi.`;
 
+const BASE_BRANCH_DESCRIPTION =
+  "Optional branch THIS agent's new worktree starts from, as a local branch name. Omit it, or pass null, to start from the main checkout's current branch. Unless the context or user instruction warrants it, it should not be specified. It applies only to a new worktree, so a call that passes \"inherit\" or an existing path must omit it.";
+
 const WORKTREE_DESCRIPTION =
   'Optional worktree for THIS agent. Omit it, or pass null, for "new": an isolated, freshly named worktree, the default. Pass "inherit" to run in the parent session cwd with no worktree of its own, or {"path":"/absolute/checkout"} to run inside an existing worktree of this repository; that checkout is never removed by cleanup. Never pick a target the user did not ask for — omit the parameter to keep the default.';
 
@@ -55,7 +58,8 @@ export const CowboyAgentWorktree = Type.Union(
 
 /**
  * One spawn's parameters: prompt + task_name required; agent_type/model/
- * harness_type/worktree optional, where null means the same as omitting them.
+ * harness_type/worktree/base_branch optional, where null means the same as
+ * omitting them.
  * Strict constrained sampling rewrites each optional property into a required
  * `X | null`, so null is the only way to send "unset" there.
  */
@@ -75,6 +79,11 @@ const CowboyAgentParamsSchema = Type.Object(
       }),
     ),
     worktree: Type.Optional(CowboyAgentWorktree),
+    base_branch: Type.Optional(
+      Type.Union([Type.String(), Type.Null()], {
+        description: BASE_BRANCH_DESCRIPTION,
+      }),
+    ),
   },
   { additionalProperties: false, required: ["prompt", "task_name"] },
 );

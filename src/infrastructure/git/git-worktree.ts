@@ -204,6 +204,50 @@ export async function listGitWorktrees(
   return parseWorktreeList(output);
 }
 
+/**
+ * The repo's local branches, alphabetically. Null when git cannot answer — a
+ * caller offers the default alone rather than claiming there are none.
+ */
+export async function listGitBranches(
+  pi: ExtensionAPI,
+  repoCwd: string,
+): Promise<string[] | null> {
+  const output = await new GitCommandRunner(pi).probe(
+    [
+      "for-each-ref",
+      "--format=%(refname:short)",
+      "--sort=refname",
+      "refs/heads",
+    ],
+    repoCwd,
+    { timeoutMs: WORKTREE_SCAN_TIMEOUT_MS },
+  );
+  if (output === undefined) return null;
+  return output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
+
+/**
+ * Whether `branch` is a local branch of the repo. The `refs/heads/` prefix keeps
+ * a tag, a remote-tracking branch, or a raw commit out of the answer.
+ * `undefined` is "git could not answer", which a caller must not read as "no
+ * such branch".
+ */
+export async function branchExists(
+  pi: ExtensionAPI,
+  branch: string,
+  repoCwd: string,
+): Promise<boolean | undefined> {
+  const result = await new GitCommandRunner(pi).run(
+    ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`],
+    repoCwd,
+  );
+  if (result === undefined) return undefined;
+  return result.code === 0;
+}
+
 /** Whether `cwd` is inside a git repository (the same `rev-parse` probe the worktree validator runs). */
 export async function isGitRepo(
   pi: ExtensionAPI,

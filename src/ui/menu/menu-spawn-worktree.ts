@@ -14,6 +14,7 @@ import type { SettingItem } from "@earendil-works/pi-tui";
 import type { Theme } from "../types.js";
 import {
   isGitRepo,
+  listGitBranches,
   listGitWorktrees,
   type GitWorktreeEntry,
 } from "../../infrastructure/git-client.js";
@@ -30,6 +31,9 @@ import { SettingsListWrapper } from "./wrappers/settings-list.js";
 /** Picker sentinels: not produced by `git worktree list`, so they cannot collide with a path. */
 const INHERIT_WORKTREE_VALUE = "__inherit_worktree__";
 const CREATE_NEW_WORKTREE_VALUE = "__create_new_worktree__";
+
+/** Picker sentinel for the default base; no ref is spelled this way. */
+const DEFAULT_BASE_VALUE = "__default_base_branch__";
 
 /** Real paths are shown by this much of their tail; the row still carries the whole path. */
 const WORKTREE_PATH_TRUNCATE_LEN = 60;
@@ -123,6 +127,89 @@ export function buildWorktreeRow(
                 branch: worktreeBranchOf(entry),
               });
             }
+          },
+          onCancel: () => done(),
+        },
+        options.theme,
+      );
+    },
+  };
+}
+
+/** The branches a new worktree can start from, and the one it starts from by default. */
+export interface BranchChoices {
+  /** Every local branch, alphabetically. */
+  readonly branches: readonly string[];
+  /** The branch the main checkout has checked out: what an unset base means. */
+  readonly mainBranch: string | undefined;
+}
+
+/**
+ * The branches a spawn can start from, or null where no worktree is offered at
+ * all (no cwd, or a cwd outside git). A repo whose listing fails still answers,
+ * with the default base alone.
+ */
+export async function loadBranchChoices(
+  pi: ExtensionAPI,
+  cwd: string | null,
+  worktrees: readonly GitWorktreeEntry[] | null,
+): Promise<BranchChoices | null> {
+  if (cwd === null || worktrees === null) return null;
+  return {
+    branches: (await listGitBranches(pi, cwd)) ?? [],
+    // `git worktree list` names the main checkout first.
+    mainBranch: worktrees[0]?.branch ?? undefined,
+  };
+}
+
+/** What the row says when no base was picked: the branch the spawn would use anyway. */
+export function defaultBaseLabel(choices: BranchChoices): string {
+  return choices.mainBranch === undefined
+    ? "Default (main checkout HEAD)"
+    : `Default (${choices.mainBranch})`;
+}
+
+export interface BaseBranchRowOptions {
+  /** The picked base, or undefined for the default. */
+  current: string | undefined;
+  theme: Theme;
+  /** Record the pick; undefined restores the default. */
+  onPick: (base: string | undefined) => void;
+}
+
+/** The Base branch row, whose picker lists the repo's local branches. */
+export function buildBaseBranchRow(
+  choices: BranchChoices,
+  options: BaseBranchRowOptions,
+): SettingItem {
+  return {
+    id: "baseBranch",
+    label: "Base branch",
+    currentValue: options.current ?? defaultBaseLabel(choices),
+    description:
+      "Branch a new worktree starts from; the default is the main checkout's current branch",
+    submenu: (_value: string, done: (value?: string) => void) => {
+      const record = (base: string | undefined, label: string): void => {
+        options.onPick(base);
+        done(label);
+      };
+      return createSearchableSelect(
+        [
+          { value: DEFAULT_BASE_VALUE, label: defaultBaseLabel(choices) },
+          ...choices.branches.map((branch) => ({
+            value: branch,
+            label: branch,
+          })),
+        ],
+        {
+          onSelect: (value) => {
+            // Nothing on the list carries no value at all.
+            if (value === null) return;
+            if (value === DEFAULT_BASE_VALUE) {
+              record(undefined, defaultBaseLabel(choices));
+              return;
+            }
+            record(value, value);
           },
           onCancel: () => done(),
         },

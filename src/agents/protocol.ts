@@ -37,13 +37,16 @@ import {
   buildTaskSlug,
   buildWorktreeBranch,
   buildWorktreePath,
+  parseBaseBranch,
   parseWorktreeRequest,
   resolveWorktreeRoot,
   worktreeBranchOf,
   type WorktreeSelection,
 } from "../spawn/worktree-policy.js";
 import {
+  branchExists,
   formatRetentionClause,
+  isGitRepo,
   listGitWorktrees,
   resolveMainCheckout,
 } from "../infrastructure/git-client.js";
@@ -273,17 +276,59 @@ type PerItemParams = CowboyAgentParams & {
 };
 
 /**
+ * A caller's `base_branch` must name a local branch, or the spawn fails while
+ * nothing is provisioned. Outside a repository there is no base to branch from
+ * at all, so that answer is its own refusal.
+ */
+async function assertBaseBranch(
+  ctx: ExtensionContext,
+  base: string,
+): Promise<void> {
+  const pi = getPiInstance();
+  if (!(await isGitRepo(pi, ctx.cwd))) {
+    throw new Error(
+      `\`base_branch\` "${base}" needs a git repository, and this session's cwd is not inside one — nothing was spawned. Omit the parameter to spawn in the parent cwd.`,
+    );
+  }
+  const known = await branchExists(pi, base, ctx.cwd);
+  if (known === undefined) {
+    throw new Error(
+      `\`base_branch\` "${base}" could not be checked: git could not read this repository — nothing was spawned.`,
+    );
+  }
+  if (!known) {
+    throw new Error(
+      `\`base_branch\` "${base}" is not a local branch of this repository — nothing was spawned. Pass one of the branches from \`git branch\`, or omit the parameter to start from the main checkout's current branch.`,
+    );
+  }
+}
+
+/**
  * Resolve the caller's `worktree` input into the selection the turn carries.
- * `new` and `inherit` pass through; a picked path must name an existing
- * checkout of this repository, and its branch is read from git rather than
- * trusted from the caller, so details and cues cannot disagree with the tree.
+ * `new` and `inherit` pass through, and a new one keeps the caller's base;
+ * a picked path must name an existing checkout of this repository, and its
+ * branch is read from git rather than trusted from the caller, so details and
+ * cues cannot disagree with the tree.
  */
 async function resolveWorktreeRequest(
   raw: unknown,
   ctx: ExtensionContext,
+  base: string | undefined,
 ): Promise<WorktreeSelection> {
   const request = parseWorktreeRequest(raw);
-  if (request.kind !== "picked") return request;
+  if (request.kind === "new") {
+    if (base === undefined) return request;
+    await assertBaseBranch(ctx, base);
+    return { kind: "new", base };
+  }
+  if (base !== undefined) {
+    const askedFor =
+      request.kind === "inherit" ? '"inherit"' : "an existing checkout";
+    throw new Error(
+      `\`base_branch\` "${base}" applies only to a new worktree, and this call asked for ${askedFor} — nothing was spawned. Omit \`base_branch\`, or pass \`worktree: "new"\`.`,
+    );
+  }
+  if (request.kind === "inherit") return request;
   const canonical = canonicalPath(request.path);
   const entries =
     canonical === undefined
@@ -388,8 +433,13 @@ export class DelegationProtocol {
     for (const notice of requested.notices) ctx.ui.notify(notice, "warning");
 
     // The worktree target is resolved before anything spawns: a picked path
-    // must exist in this repository, and its branch comes from git.
-    const worktree = await resolveWorktreeRequest(params.worktree, ctx);
+    // must exist in this repository, its branch comes from git, and a base a
+    // new worktree starts from must name a commit git can check out.
+    const worktree = await resolveWorktreeRequest(
+      params.worktree,
+      ctx,
+      parseBaseBranch(params.base_branch),
+    );
 
     // Delegation is always non-blocking: the call returns immediately and the
     // result is delivered as a message when the agent settles.
@@ -522,7 +572,7 @@ export class DelegationProtocol {
       case "picked":
         return selection;
       case "new":
-        return this.expectedWorktree(pi, spawnId);
+        return this.expectedWorktree(pi, spawnId, selection);
     }
   }
 
@@ -535,7 +585,10 @@ export class DelegationProtocol {
   private async expectedWorktree(
     pi: ExtensionAPI,
     spawnId: string,
-  ): Promise<{ kind: "owned"; path: string; branch: string } | undefined> {
+    selection: Extract<WorktreeSelection, { kind: "new" }>,
+  ): Promise<
+    { kind: "owned"; path: string; branch: string; base?: string } | undefined
+  > {
     const repoRoot = await resolveMainCheckout(pi, getSessionCtx().cwd).catch(
       () => undefined,
     );
@@ -546,6 +599,7 @@ export class DelegationProtocol {
       kind: "owned",
       path: buildWorktreePath(root, this.intent.taskSlug, spawnId, prefix),
       branch: buildWorktreeBranch(this.intent.taskSlug, spawnId, prefix),
+      ...(selection.base === undefined ? {} : { base: selection.base }),
     };
   }
 }
