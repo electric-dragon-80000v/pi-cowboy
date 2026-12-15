@@ -506,7 +506,8 @@ export class SubagentSession {
    * Take the watchdog's reading of this run. The phase is derived state, so it
    * lands through the one writer like any other move, and a run that is not
    * active — still launching, already settling, disposed, dropped — takes no
-   * reading.
+   * reading. A settled run resumes as a continued turn; the sweep reports a
+   * live reading only after it has seen the settled pane quiet.
    */
   observePhase(phase: LivePhase): void {
     const next = observeRunPhase(this.run, phase);
@@ -690,18 +691,29 @@ export class SubagentSession {
     // A launch and a revive move the run; an attach arrives already active, and
     // committing an unchanged state would publish a no-op the journal has to drop.
     if (next !== this.run) this.commit(next);
-    void supervisor
-      .watch()
-      .then((outcome) => this.applySupervisorOutcome(supervisor, outcome))
-      .catch((error: unknown) => {
-        // A watch that never starts (a second one on a spent supervisor, a
-        // detached run) leaves this run unsettled with nothing coming. Say so
-        // rather than let the rejection escape the event loop unhandled.
-        log.warn("run watch failed", {
-          spawnId: this.id,
-          detail: errorMessage(error),
-        });
+    void this.watchTurns(supervisor).catch((error: unknown) => {
+      // A watch that never starts (a second one on a spent supervisor, a
+      // detached run) leaves this run unsettled with nothing coming. Say so
+      // rather than let the rejection escape the event loop unhandled.
+      log.warn("run watch failed", {
+        spawnId: this.id,
+        detail: errorMessage(error),
       });
+    });
+  }
+
+  /**
+   * Consume the supervisor's settlements, one turn at a time. A report settles
+   * the turn it ends; the next report — a rewritten deliverable or a genuinely
+   * later turn — settles the run again. The loop ends when the watch names a
+   * different supervisor (a revive replaced this one) or the run stops.
+   */
+  private async watchTurns(supervisor: ProcessSupervisor): Promise<void> {
+    while (this.supervisor === supervisor) {
+      const outcome = await supervisor.watch();
+      await this.applySupervisorOutcome(supervisor, outcome);
+      if (outcome.kind === "stopped") return;
+    }
   }
 
   async abort(initiator?: StopInitiator): Promise<boolean> {
@@ -733,7 +745,7 @@ export class SubagentSession {
         Date.now(),
       ),
     );
-    await this.settle();
+    await this.settle(false);
     return true;
   }
 
@@ -1275,7 +1287,7 @@ export class SubagentSession {
           Date.now(),
         ),
       );
-      await this.settle();
+      await this.settle(false);
     }
   }
 
@@ -1297,13 +1309,6 @@ export class SubagentSession {
     return {
       stopInitiator: "agent",
       stopProcess: (ref, timeoutMs) => this.stopHarnessProcess(ref, timeoutMs),
-      onFollowUp: (deliverable, mtime) => {
-        // A follow-up is a delivery too: without its stamp a restart would hand
-        // the same words over again.
-        this.rememberReport(mtime);
-        this.commit(this.run);
-        this.deps.onFollowUpResult(this.spawn, deliverable);
-      },
     };
   }
 
@@ -1360,12 +1365,28 @@ export class SubagentSession {
     supervisor: ProcessSupervisor,
     outcome: SubagentExitOutcome,
   ): Promise<void> {
-    if (!this.isActive() || this.supervisor !== supervisor) return;
+    if (this.supervisor !== supervisor || this.run.shell !== "held") return;
     log.debug("outcome mapped", {
       kind: outcome.kind,
     });
     switch (outcome.kind) {
       case "completed": {
+        const process = this.run.process;
+        if (process.kind === "settled" && !process.started) return;
+        if (
+          process.kind !== "launching" &&
+          process.kind !== "active" &&
+          process.kind !== "settled"
+        ) {
+          return;
+        }
+        // A settled run, or a turn the sweep continued from one, rewrites the
+        // outcome that turn already published: the parent hears a follow-up,
+        // not a second completion. A launched or revived turn is a new
+        // settlement and announces like the first.
+        const revised =
+          process.kind === "settled" ||
+          (process.kind === "active" && process.turn.kind === "continued");
         // Stamped before the settling commit, which is what publishes it.
         this.rememberReport(outcome.mtime);
         this.commit(
@@ -1375,7 +1396,7 @@ export class SubagentSession {
             Date.now(),
           ),
         );
-        await this.settle();
+        await this.settle(revised);
         return;
       }
       case "stopped":
@@ -1403,7 +1424,7 @@ export class SubagentSession {
    */
   private settleChain: Promise<void> = Promise.resolve();
 
-  private async settle(): Promise<void> {
+  private async settle(revised: boolean): Promise<void> {
     if (this.run.shell !== "held" || this.run.process.kind !== "settling")
       return;
     const previous = this.settleChain;
@@ -1414,21 +1435,21 @@ export class SubagentSession {
     this.settleChain = current;
     await previous;
     try {
-      await this.runSettlePass();
+      await this.runSettlePass(revised);
     } finally {
       done();
     }
   }
 
   /**
-   * One settlement's terminal pass. Past the first await a revive may have
-   * moved the run, so per-run writes apply only to the run that entered,
-   * matched by identity — the revived turn keeps its supervisor, its blank
-   * retention reason, and its rebound parent binding.
-   * First-settlement effects stay unconditional: a revive never re-acquires
-   * a slot, and the once-only gate keeps the first run's result.
+   * One turn's terminal pass. Past the first await a revive may have moved the
+   * run, so per-run writes apply only to the run that entered, matched by
+   * identity — the revived turn keeps its supervisor, its blank retention
+   * reason, and its rebound parent binding.
+   * Release, detach, and the gate are idempotent, so the same turn settling
+   * again costs nothing but the refreshed outcome and its notification.
    */
-  private async runSettlePass(): Promise<void> {
+  private async runSettlePass(revised: boolean): Promise<void> {
     const settlingRun = this.run;
     if (settlingRun.shell !== "held" || settlingRun.process.kind !== "settling")
       return;
@@ -1438,8 +1459,11 @@ export class SubagentSession {
     const retention = await this.readWorktreeRetention();
     this.deps.pools.release(this.id);
     // The supervisor stays attached past settlement: its watch is what reports
-    // the follow-ups a later turn produces. A revive replaces it (see revive).
-    this.deps.onRunEnded(this.spawn);
+    // the next turn. A revive replaces it (see revive).
+    // A revised outcome rewrites words the parent already has, so it arrives as
+    // the follow-up it is; a new turn announces its own completion.
+    if (revised) this.deps.onFollowUpResult(this.spawn, result);
+    else this.deps.onRunEnded(this.spawn);
     // A revive rebound the parent signal for the next turn; detach only ours.
     if (this.run === settlingRun) this.detachParentBinding();
     this.gate.open(result);

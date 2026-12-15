@@ -22,8 +22,10 @@ import type {
   AgentHost,
   AgentHostRef,
   AgentMultiplexerKind,
+  HostObservation,
   PaneControl,
 } from "../src/agents/agent-host.js";
+import { createWatchdog } from "../src/agents/watchdog.js";
 import { AgentSandbox } from "../src/spawn/sandbox.js";
 import type {
   DeliverableReport,
@@ -35,6 +37,7 @@ import type {
   AgentSpawn,
   AgentWorktree,
   ModelChoice,
+  SweptAgentSpawn,
 } from "../src/types.js";
 import {
   ConcurrencyPools,
@@ -1468,10 +1471,10 @@ describe("SubagentSession settleForDispose abandons the supervisor", () => {
 
 /**
  * A settled run keeps its pane, so the same watch keeps reading its report: a
- * later turn is news for the manager rather than a second settlement.
+ * later turn settles the run again and announces as a follow-up.
  */
 describe("SubagentSession reports after settlement", () => {
-  it("hands a settled run's later report to the follow-up seam", async () => {
+  it("re-settles a settled run on its later report and hands it to the follow-up seam", async () => {
     const followUps: Array<{ id: string; deliverable: string }> = [];
     const fake = makeFakeHost({ observeState: "done" });
     const deliverable = new ScriptedDeliverable();
@@ -1487,18 +1490,19 @@ describe("SubagentSession reports after settlement", () => {
     await expect(harness.session.promise).resolves.toBe("done");
     expect(followUps).toEqual([]);
 
-    // The run's pane lives on: the report it writes next is a follow-up.
+    // The run's pane lives on: the report it writes next settles it again.
     deliverable.write("a second turn");
     await driveRun(DRIVE_COMPLETED_MS);
 
     expect(followUps).toEqual([
       { id: "session-1", deliverable: "a second turn" },
     ]);
-    // The follow-up never disturbs the run's own settlement.
+    // The repeat settlement refreshes the settled outcome and leaves the run
+    // settled, with the parent notified as a follow-up.
     expect(harness.session.spawn.lifecycle).toMatchObject({
       phase: "settled",
       status: "completed",
-      result: "done",
+      result: "a second turn",
     });
   });
 
@@ -1520,6 +1524,58 @@ describe("SubagentSession reports after settlement", () => {
     await driveRun(20_000);
 
     expect(followUps).toEqual([]);
+  });
+});
+
+describe("SubagentSession settled run under the watchdog", () => {
+  it("keeps a delivered result when the settling turn's pane stays alive and then goes quiet", async () => {
+    const run = completedRun();
+    run.session.start();
+    await driveRun(DRIVE_COMPLETED_MS);
+    expect(run.session.spawn.lifecycle).toMatchObject({
+      phase: "settled",
+      status: "completed",
+      result: "the final answer",
+    });
+
+    let paneState: HostObservation["state"] = "working";
+    const watchdog = createWatchdog({
+      live: () => [run.session.spawn as SweptAgentSpawn],
+      listPlacements: async () => [
+        { paneId: run.ref.paneId, state: paneState },
+      ],
+      readReport: () => run.deliverable.readDeliverable(),
+      setPhase: (_id, phase) => run.session.observePhase(phase),
+      pollingPeriodSeconds: () => 5,
+      stallThresholdMs: () => 30_000,
+    });
+
+    // The turn that settled is still finishing in the pane.
+    await watchdog.sweep();
+    expect(run.session.spawn.lifecycle).toMatchObject({
+      phase: "settled",
+      status: "completed",
+      result: "the final answer",
+    });
+
+    // It goes quiet without writing a new report: that is rest, not a stall.
+    paneState = "idle";
+    await vi.advanceTimersByTimeAsync(60_000);
+    await watchdog.sweep();
+    expect(run.session.spawn.lifecycle).toMatchObject({
+      phase: "settled",
+      status: "completed",
+      result: "the final answer",
+    });
+
+    // A later report still settles the run again and becomes its result.
+    run.deliverable.write("a later answer");
+    await driveRun(DRIVE_COMPLETED_MS);
+    expect(run.session.spawn.lifecycle).toMatchObject({
+      phase: "settled",
+      status: "completed",
+      result: "a later answer",
+    });
   });
 });
 
@@ -1969,8 +2025,10 @@ describe("SubagentSession steer inside the settle pass", () => {
     run.deliverable.write("the second answer");
     await driveRun(DRIVE_COMPLETED_MS);
 
-    expect(probe.probeCount()).toBe(2);
-    expect(run.releasedSlots).toEqual(["session-1", "session-1"]);
+    // The revived turn settles on the report still on disk, then its rewritten
+    // report settles the run again: each settlement runs its own pass in turn.
+    expect(probe.probeCount()).toBe(3);
+    expect(run.releasedSlots).toEqual(["session-1", "session-1", "session-1"]);
     expect(settledRuns).toEqual([run.session.spawn, run.session.spawn]);
     expect(run.session.isSettled()).toBe(true);
     await expect(run.session.promise).resolves.toBe("the final answer");

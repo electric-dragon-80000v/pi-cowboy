@@ -27,6 +27,7 @@ import {
   ALL_AGENT_PHASES,
   LIVE_AGENT_PHASES,
   hasOutcome,
+  isLivePhase,
   isLiveSpawn,
   lifecycleStartTime,
   type AgentPhase,
@@ -479,9 +480,12 @@ export class AgentManager {
     const spawn = this.getSpawn(id);
     if (spawn === undefined || before === undefined) return;
     if (spawn.lifecycle.phase === before) return;
+    // A reading that returns a continued turn to settled records a settlement,
+    // not a stall; listeners hear only phases a run is still in.
+    if (!isLivePhase(spawn.lifecycle.phase)) return;
     // A listener that throws fails this observation's report, not the phase
     // already recorded; the throw reaches whoever asked for the observation.
-    this.onPhaseObserved?.(spawn, phase);
+    this.onPhaseObserved?.(spawn, spawn.lifecycle.phase);
   }
 
   /**

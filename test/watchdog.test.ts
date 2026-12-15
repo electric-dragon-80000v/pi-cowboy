@@ -282,7 +282,7 @@ describe("watchdog sweep", () => {
     expect(fakes.phases.get("B")).toBe("blocked");
   });
 
-  it("promotes a settled run to running when its pane starts working again", async () => {
+  it("does not promote a settled run whose pane is still alive after settlement", async () => {
     const setPhase = vi.fn();
     const watchdog = createWatchdog({
       stallThresholdMs: () => STALL_THRESHOLD_MS,
@@ -295,8 +295,34 @@ describe("watchdog sweep", () => {
 
     await watchdog.sweep();
 
-    expect(setPhase).toHaveBeenCalledWith("A", "running");
+    expect(setPhase).not.toHaveBeenCalled();
   });
+
+  it.each(["working", "blocked"] as const)(
+    "resumes a settled run when its pane comes back alive after a quiet interlude (%s)",
+    async (alive) => {
+      const setPhase = vi.fn();
+      let state: HostObservation["state"] = "idle";
+      const watchdog = createWatchdog({
+        stallThresholdMs: () => STALL_THRESHOLD_MS,
+        live: () => [settled("A")],
+        listPlacements: async () => [{ paneId: "w1:p1", state }],
+        readReport: async () => null,
+        setPhase,
+        pollingPeriodSeconds: () => 5,
+      });
+
+      await watchdog.sweep();
+      expect(setPhase).not.toHaveBeenCalled();
+      state = alive;
+      await watchdog.sweep();
+
+      expect(setPhase).toHaveBeenCalledWith(
+        "A",
+        alive === "blocked" ? "blocked" : "running",
+      );
+    },
+  );
 
   it.each(["idle", "done", "error"] as const)(
     "leaves a settled run settled on a quiet pane (%s)",

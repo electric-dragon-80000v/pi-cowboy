@@ -4,13 +4,14 @@
  * - `start(plan, ref)` launches pi into a caller-resolved host; the supervisor
  *   never creates a host, and returns on spawn acceptance, not registry presence.
  * - `adopt(ref)` binds an already-spawned run without launching (the revive seam).
- * - SETTLEMENT IS REPORT-ONLY: only the subagent's own report settles a run — a
- *   result deliverable held unchanged for one confirm poll — plus an explicit
- *   stop(). Herdr state never settles; a run with no report stays unsettled
- *   until the user stops it.
- * - SETTLEMENT IS NOT THE END OF THE WATCH: the loop keeps polling after the
- *   first report, so a run that keeps working (or is steered) reports again.
- *   Each later report goes to onFollowUp; only the first one settles.
+ * - SETTLEMENT IS REPORT-ONLY AND PER TURN: only the subagent's own report
+ *   settles a turn — a result deliverable held unchanged for one confirm poll
+ *   — plus an explicit stop(). Herdr state never settles; a turn with no
+ *   report stays unsettled until the user stops it.
+ * - SETTLEMENT IS NOT THE END OF THE WATCH: the loop keeps polling after a
+ *   settlement, so a run that keeps working (or is steered) reports again.
+ *   `watch()` hands out one promise per settlement, so the same supervisor
+ *   settles once for every turn its process takes.
  * - The watch ends at `stop()`, `detach()`, or `abandon()`.
  * - `stop(graceMs)` is STOP-KEYS-THEN-WAIT: the harness's own stop sequence
  *   goes through the active pane first, then the multiplexer is asked to
@@ -69,6 +70,11 @@ export interface ProcessSupervisor {
    * disk here has not been handed to a parent, which is why it settles normally.
    */
   adopt(ref: AgentHostRef): void;
+  /**
+   * Wait for the run's next settlement: its report, or the stop that ends it.
+   * One promise per settlement; a caller that wants the next turn's outcome
+   * asks again after applying this one.
+   */
   watch(): Promise<SubagentExitOutcome>;
   stop(graceMs: number): Promise<boolean>;
   /**
@@ -92,12 +98,6 @@ export interface ProcessSupervisorOptions {
   stopProcess?: (ref: AgentHostRef, timeoutMs: number) => Promise<boolean>;
   /** Who stop() represents; the stopped outcome carries it. Default "user". */
   stopInitiator?: StopInitiator;
-  /**
-   * A report delivered after the run already settled: work the recorded result
-   * does not carry. The run's first report settles instead of calling this. The
-   * stamp is the report's own, so the delivery can be recorded against the file.
-   */
-  onFollowUp?: (deliverable: string, mtime: number) => void;
 }
 
 const DEFAULT_POLL_MS = 2_000;
@@ -116,36 +116,41 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
  * Lifecycle of one run as this multiplexer sees it: idle -> watching -> ended. A
  * watching run carries the host address it polls, so "watching without a host"
  * is unrepresentable and no caller has to re-check for it. Ended means the
- * loop is gone; the run's outcome, if any, lives in `outcome`.
+ * loop is gone and nothing further will settle.
  */
 type SupervisorPhase =
   | { kind: "idle" }
   | { kind: "watching"; ref: AgentHostRef }
   | { kind: "ended" };
 
+/** One turn's settlement cell: the promise watch() handed out, filled by settle(). */
+interface ArmedSettlement {
+  readonly resolve: (outcome: SubagentExitOutcome) => void;
+}
+
 export class ProcessSupervisorEngine implements ProcessSupervisor {
   private readonly pollMs: number;
   private readonly stopInitiator: StopInitiator;
-  private readonly onFollowUp:
-    ((deliverable: string, mtime: number) => void) | undefined;
   private readonly stopProcess: (
     ref: AgentHostRef,
     timeoutMs: number,
   ) => Promise<boolean>;
 
   private phase: SupervisorPhase = { kind: "idle" };
+  /** The settlement watch() is waiting for, when one is armed. */
+  private armed: ArmedSettlement | null = null;
   /**
-   * The run's one terminal decision, written once and never overwritten: the
-   * first report or stop() sets it, and later reports are follow-ups instead.
+   * Settlements decided before a watch asked for them: applying one turn's
+   * outcome is asynchronous, so the next turn can settle first.
    */
-  private outcome: SubagentExitOutcome | null = null;
-  /** The one settlement cell: watch() hands out this promise, settle() fills it in. */
-  private readonly settlement = deferred<SubagentExitOutcome>();
-  /** watch() hands out one promise per instance, so a second call has to be refused. */
-  private watchIssued = false;
+  private pending: SubagentExitOutcome[] = [];
+  /** The loop starts on the first watch() and runs until a stop or detach. */
+  private started = false;
+  /** watch() on a run that ended without a settlement: nothing will ever fill it. */
+  private readonly never = new Promise<SubagentExitOutcome>(() => {});
   /** Ends the loop's wait; set only while the loop sleeps between polls. */
   private wakeLoop: (() => void) | null = null;
-  /** The last report confirmed stable and handed on, settlement or follow-up. */
+  /** The last report confirmed stable and handed on. */
   private delivered: DeliverableReport | null = null;
   /** A report seen once; a report still being written is not final. */
   private held: DeliverableReport | null = null;
@@ -158,7 +163,6 @@ export class ProcessSupervisorEngine implements ProcessSupervisor {
   ) {
     this.pollMs = options.pollMs ?? DEFAULT_POLL_MS;
     this.stopInitiator = options.stopInitiator ?? "user";
-    this.onFollowUp = options.onFollowUp;
     this.stopProcess =
       options.stopProcess ??
       ((ref, timeoutMs) => host.waitUntilGone(ref, { timeoutMs }));
@@ -209,19 +213,18 @@ export class ProcessSupervisorEngine implements ProcessSupervisor {
   }
 
   /**
-   * Supervise until the run's own report artifacts supply a terminal outcome.
-   * Rejects when never started or a watch is pending; resolves immediately with
-   * the stored outcome after settlement. The run's single loop polls it, so a
-   * host round trip slower than the interval cannot stack observations.
+   * Wait for the run's next settlement: its report or a stop. Rejects when the
+   * supervisor was never started, or when a settlement is already awaited.
+   * The run's single loop polls it, so a host round trip slower than the
+   * interval cannot stack observations.
    *
    * An adopted run's existing report is news like any other, and is not treated as
    * already delivered: a record survives as `running` only when no settlement —
    * which is what delivers a report — ever happened for it (see `adopt`).
    */
   watch(): Promise<SubagentExitOutcome> {
-    // A settled run replays its outcome; the loop may still be polling for
-    // follow-ups, which do not change what this promise carries.
-    if (this.outcome !== null) return Promise.resolve(this.outcome);
+    const queued = this.pending.shift();
+    if (queued !== undefined) return Promise.resolve(queued);
     switch (this.phase.kind) {
       case "idle":
         return Promise.reject(
@@ -230,29 +233,35 @@ export class ProcessSupervisorEngine implements ProcessSupervisor {
           ),
         );
       case "ended":
-        // Detached or abandoned with no outcome: nothing will ever settle it.
-        return this.settlement.promise;
+        // Detached or abandoned with no settlement: nothing will ever settle it.
+        return this.never;
       case "watching":
         break;
     }
-    if (this.watchIssued) {
+    if (this.armed !== null) {
       return Promise.reject(
-        new Error("ProcessSupervisor.watch() is already active for this run"),
+        new Error(
+          "ProcessSupervisor.watch() is already waiting for this turn's settlement",
+        ),
       );
     }
-    const { ref } = this.phase;
-    this.watchIssued = true;
-    this.watchStartedAt = performance.now();
-    log.debug("started", {
-      paneId: ref.paneId,
-      pollMs: this.pollMs,
-      stopInitiator: this.stopInitiator,
-    });
-    void this.runLoop().catch((err) => {
-      // The loop's own steps absorb their failures; this is a bug worth seeing.
-      log.error("poll loop failed", { errorMessage: errorMessage(err) });
-    });
-    return this.settlement.promise;
+    const settlement = deferred<SubagentExitOutcome>();
+    this.armed = { resolve: settlement.resolve };
+    if (!this.started) {
+      this.started = true;
+      const { ref } = this.phase;
+      this.watchStartedAt = performance.now();
+      log.debug("started", {
+        paneId: ref.paneId,
+        pollMs: this.pollMs,
+        stopInitiator: this.stopInitiator,
+      });
+      void this.runLoop().catch((err) => {
+        // The loop's own steps absorb their failures; this is a bug worth seeing.
+        log.error("poll loop failed", { errorMessage: errorMessage(err) });
+      });
+    }
+    return settlement.promise;
   }
 
   /**
@@ -267,9 +276,6 @@ export class ProcessSupervisorEngine implements ProcessSupervisor {
     if (phase.kind !== "watching") {
       return false; // nothing live to stop
     }
-    // A run that already reported is not this caller's to interrupt: its pane
-    // stays available for a steer, and its later reports arrive as follow-ups.
-    if (this.outcome !== null) return false;
     const { ref } = phase;
     const stopped = await this.stopProcess(ref, graceMs).catch((err) => {
       log.debug("stop failed", {
@@ -304,8 +310,8 @@ export class ProcessSupervisorEngine implements ProcessSupervisor {
   }
 
   /**
-   * End the poll loop and let the run rest where it is: the outcome is not
-   * changed, and the pane, process, and artifacts are untouched. A no-op once
+   * End the poll loop and let the run rest where it is: no settlement is
+   * invented, and the pane, process, and artifacts are untouched. A no-op once
    * the loop is gone.
    */
   private stopPolling(event: "stopped" | "detached" | "abandoned"): void {
@@ -314,20 +320,20 @@ export class ProcessSupervisorEngine implements ProcessSupervisor {
     log.debug(event, {
       paneId: phase.ref.paneId,
       pollMs: this.pollMs,
-      outcome: this.outcome?.kind ?? null,
+      armed: this.armed !== null,
+      pending: this.pending.length,
     });
     this.phase = { kind: "ended" };
     this.endWait();
   }
 
   /**
-   * Terminal transition: the one writer of a settled outcome, so a second
-   * caller (a report landing after a stop) can never overwrite the first. The
-   * loop is left running, since a settled run may still report again.
+   * Record one turn's decision: hand it to the armed watch, or hold it for the
+   * next. Decisions are not once-per-supervisor — the run can take another
+   * turn, and that turn settles like the first.
    */
   private settle(outcome: SubagentExitOutcome): void {
-    if (this.phase.kind !== "watching" || this.outcome !== null) return;
-    this.outcome = outcome;
+    if (this.phase.kind !== "watching") return;
     log.debug("settlement decision", {
       ...outcome,
       paneId: this.phase.ref.paneId,
@@ -335,13 +341,19 @@ export class ProcessSupervisorEngine implements ProcessSupervisor {
         ? performance.now() - this.watchStartedAt
         : 0,
     });
-    this.settlement.resolve(outcome);
+    const armed = this.armed;
+    if (armed !== null) {
+      this.armed = null;
+      armed.resolve(outcome);
+      return;
+    }
+    this.pending.push(outcome);
   }
 
   /**
    * The run's one loop: each pass waits out an interval, then polls. It keeps
-   * going past settlement, so a later report reaches onFollowUp; only a stop or
-   * a detach ends the wait.
+   * going past settlement, so a later turn settles through the same watch; only
+   * a stop or a detach ends the wait.
    */
   private async runLoop(): Promise<void> {
     for (;;) {
@@ -401,16 +413,11 @@ export class ProcessSupervisorEngine implements ProcessSupervisor {
     }
     this.held = null;
     this.delivered = report;
-    if (this.outcome === null) {
-      this.settle({
-        kind: "completed",
-        deliverable: report.content,
-        mtime: report.mtime,
-      });
-      return;
-    }
-    // The run already settled: this is work done after its recorded result.
-    if (this.isWatching()) this.onFollowUp?.(report.content, report.mtime);
+    this.settle({
+      kind: "completed",
+      deliverable: report.content,
+      mtime: report.mtime,
+    });
   }
 
   /** One artifact read; a failed read is a poll with nothing in it. */

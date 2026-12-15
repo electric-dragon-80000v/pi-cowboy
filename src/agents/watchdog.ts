@@ -124,7 +124,10 @@ export interface WatchdogDeps {
   listPlacements(): Promise<readonly PlacementRecord[]>;
   /** The run's report, or null while it holds no words. */
   readReport(resultFile: string): Promise<DeliverableReport | null>;
-  /** Apply a sweep's reading to one run. A run that is not active takes none. */
+  /**
+   * Apply a sweep's reading to one run. A run that is not active takes none,
+   * except a settled run the sweep read alive after seeing its pane quiet.
+   */
   setPhase(spawnId: string, phase: LivePhase): void;
   /** Seconds between sweeps, or the off value. Read each time the timer is armed. */
   pollingPeriodSeconds(): WatchdogPollingPeriod;
@@ -165,7 +168,8 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
   /**
    * When each live run was last seen working, or when a sweep first saw a turn
    * it had not seen before. Keyed by id and forgotten with the run, so the
-   * table never grows.
+   * table never grows. For a settled run, a start time at or after the
+   * settlement means its quiet pane was seen after the settlement.
    */
   const lastWorking = new Map<string, QuietStart>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -202,13 +206,24 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
     if (seen === "unreadable") return;
     const thresholdMs = deps.stallThresholdMs();
     // A settled run has already delivered its result, so its silence is not a
-    // stall: it is inactive, like a completed turn. Only a pane that starts
-    // working again is news. That turn is live, so the run is promoted to it and
-    // can settle or stall later like any other turn. A quiet settled run keeps
-    // its phase, and its stale quiet clock is dropped.
+    // stall: it is at rest. A pane that is still alive right after the
+    // settlement belongs to the turn that settled it — the agent may still be
+    // typing or rewriting its report. Its quiet clock starts at the first
+    // quiet reading after the settlement, and an alive reading after that is
+    // a new turn.
     if (spawn.lifecycle.phase === "settled") {
+      const { startedAt, completedAt } = spawn.lifecycle;
+      const quiet = lastWorking.get(spawn.id);
+      const quietAfterSettle =
+        quiet !== undefined &&
+        quiet.startedAt === startedAt &&
+        quiet.at >= completedAt;
+      if (seen === "quiet") {
+        if (!quietAfterSettle) lastWorking.set(spawn.id, { startedAt, at });
+        return;
+      }
+      if (!quietAfterSettle) return;
       lastWorking.delete(spawn.id);
-      if (seen !== "alive") return;
       const reading = nextPhase(state, false, 0, thresholdMs);
       if (epoch !== runEpoch) return;
       if (reading.kind === "phase") deps.setPhase(spawn.id, reading.phase);

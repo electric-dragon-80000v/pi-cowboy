@@ -96,6 +96,7 @@ describe("run-state start", () => {
         queuedAt: QUEUED_AT,
         startedAt: STARTED_AT,
         phase: "running",
+        turn: { kind: "assigned" },
       },
       shell: HELD,
     });
@@ -189,19 +190,48 @@ describe("run-state settling", () => {
     });
   });
 
-  it("refuses to settle a process with no terminal yet, or one already over", () => {
+  it("refuses to settle a queued process or one whose non-completed outcome stands", () => {
     const run = queued();
     expect(
       enterSettling(run, { kind: "completed", result: "done" }, COMPLETED_AT),
     ).toBe(run);
-    const settled = finishSettling(settlingCompleted());
+    const never = abortQueuedRun(queued(), "agent", COMPLETED_AT);
     expect(
+      enterSettling(never, { kind: "completed", result: "done" }, COMPLETED_AT),
+    ).toBe(never);
+    const stopped = finishSettling(
       enterSettling(
-        settled,
-        { kind: "completed", result: "done" },
+        active(),
+        { kind: "stopped", initiator: "user" },
         COMPLETED_AT,
       ),
-    ).toBe(settled);
+    );
+    expect(
+      enterSettling(
+        stopped,
+        { kind: "stopped", initiator: "user" },
+        COMPLETED_AT,
+      ),
+    ).toBe(stopped);
+  });
+
+  it("settles a started settled run again on a rewritten completed report", () => {
+    const settled = finishSettling(settlingCompleted());
+    const resettling = enterSettling(
+      settled,
+      { kind: "completed", result: "the revised answer" },
+      COMPLETED_AT + 1,
+    );
+    expect(resettling).toEqual({
+      process: {
+        kind: "settling",
+        queuedAt: QUEUED_AT,
+        startedAt: STARTED_AT,
+        terminal: { kind: "completed", result: "the revised answer" },
+        completedAt: COMPLETED_AT + 1,
+      },
+      shell: HELD,
+    });
   });
 
   it("finishes settling into the carried terminal, exactly once", () => {
@@ -238,6 +268,7 @@ describe("run-state revive", () => {
         queuedAt: QUEUED_AT,
         startedAt: STARTED_AT + 5_000,
         phase: "running",
+        turn: { kind: "assigned" },
       },
       shell: HELD,
     });
@@ -253,6 +284,7 @@ describe("run-state revive", () => {
         queuedAt: QUEUED_AT,
         startedAt: STARTED_AT,
         phase: "running",
+        turn: { kind: "assigned" },
       },
       shell: HELD,
     });
@@ -300,6 +332,7 @@ describe("run-state disposal", () => {
         queuedAt: QUEUED_AT,
         startedAt: STARTED_AT,
         phase: "running",
+        turn: { kind: "assigned" },
       },
       shell: DISPOSED,
     });
@@ -313,6 +346,7 @@ describe("run-state disposal", () => {
         queuedAt: QUEUED_AT,
         startedAt: STARTED_AT,
         phase: "running",
+        turn: { kind: "assigned" },
       },
       shell: DISPOSED,
     });
@@ -385,6 +419,7 @@ describe("restoreRun live phases", () => {
           queuedAt: 2_000,
           startedAt: 2_000,
           phase,
+          turn: { kind: "assigned" },
         },
         shell: "held",
       });
@@ -400,6 +435,7 @@ describe("restoreRun live phases", () => {
         queuedAt: 2_000,
         startedAt: 2_000,
         phase: "running",
+        turn: { kind: "assigned" },
       },
       shell: "held",
     });
@@ -427,6 +463,7 @@ describe("run-state observation", () => {
         queuedAt: QUEUED_AT,
         startedAt: STARTED_AT,
         phase: "blocked",
+        turn: { kind: "assigned" },
       },
       shell: HELD,
     });
@@ -450,24 +487,96 @@ describe("run-state observation", () => {
     expect(observeRunPhase(dropped, "stalled")).toBe(dropped);
   });
 
-  it("returns a settled run to active when a sweep sees its pane working again", () => {
+  it("leaves a settled run at rest on a stalled reading", () => {
     const settled = finishSettling(settlingCompleted());
 
-    expect(observeRunPhase(settled, "running")).toEqual({
+    expect(observeRunPhase(settled, "stalled")).toBe(settled);
+  });
+
+  it("stalls an assigned turn like any other", () => {
+    const stalled = observeRunPhase(active(), "stalled");
+
+    expect(stalled).toEqual({
       process: {
         kind: "active",
         queuedAt: QUEUED_AT,
         startedAt: STARTED_AT,
-        phase: "running",
+        phase: "stalled",
+        turn: { kind: "assigned" },
       },
       shell: HELD,
     });
   });
 
-  it("never moves a settled run to stalled", () => {
+  it("resumes a settled run into a continued turn that carries its settlement", () => {
     const settled = finishSettling(settlingCompleted());
+    const resumed = observeRunPhase(settled, "running");
 
-    expect(observeRunPhase(settled, "stalled")).toBe(settled);
+    expect(resumed).toEqual({
+      process: {
+        kind: "active",
+        queuedAt: QUEUED_AT,
+        startedAt: STARTED_AT,
+        phase: "running",
+        turn: {
+          kind: "continued",
+          terminal: { kind: "completed", result: "the final answer" },
+          completedAt: COMPLETED_AT,
+        },
+      },
+      shell: HELD,
+    });
+    expect(lifecycleOf(resumed)).toEqual({
+      phase: "running",
+      startedAt: STARTED_AT,
+    });
+  });
+
+  it("returns a continued turn to the settlement it resumed when it stalls", () => {
+    const settled = finishSettling(settlingCompleted());
+    const resumed = observeRunPhase(settled, "running");
+    const stalledAgain = observeRunPhase(resumed, "stalled");
+
+    expect(stalledAgain).toEqual({
+      process: {
+        kind: "active",
+        queuedAt: QUEUED_AT,
+        startedAt: STARTED_AT,
+        phase: "stalled",
+        turn: {
+          kind: "continued",
+          terminal: { kind: "completed", result: "the final answer" },
+          completedAt: COMPLETED_AT,
+        },
+      },
+      shell: HELD,
+    });
+    expect(lifecycleOf(stalledAgain)).toMatchObject({
+      phase: "stalled",
+      startedAt: STARTED_AT,
+    });
+  });
+
+  it("keeps a continued turn's non-stall reading as its live phase", () => {
+    const resumed = observeRunPhase(
+      finishSettling(settlingCompleted()),
+      "running",
+    );
+    const blocked = observeRunPhase(resumed, "blocked");
+
+    expect(blocked).toMatchObject({
+      process: { kind: "active", phase: "blocked" },
+      shell: HELD,
+    });
+  });
+
+  it("leaves a never-started, active or dropped run alone on a live reading", () => {
+    const never = abortQueuedRun(queued(), "agent", COMPLETED_AT);
+    expect(observeRunPhase(never, "running")).toBe(never);
+    const run = active();
+    expect(observeRunPhase(run, "running")).toBe(run);
+    const dropped = dropRun(finishSettling(settlingCompleted()), NO_ARTIFACTS);
+    expect(observeRunPhase(dropped, "running")).toBe(dropped);
   });
 });
 
@@ -676,6 +785,7 @@ describe("restoreRun", () => {
         queuedAt: STARTED_AT,
         startedAt: STARTED_AT,
         phase,
+        turn: { kind: "assigned" },
       },
       shell: "held",
     });

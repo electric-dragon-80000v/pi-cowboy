@@ -41,6 +41,16 @@ type RunNeverStartedTerminal =
   | { kind: "failed"; error: string };
 
 /**
+ * Where the current turn's work came from. A turn assigned by a launch or a
+ * steer owns its outcome; a turn the sweep resumed after a settlement only
+ * continues that settlement, so a quiet end restores the outcome it resumed
+ * instead of declaring the turn stalled.
+ */
+type TurnOrigin =
+  | { kind: "assigned" }
+  | { kind: "continued"; terminal: RunTerminal; completedAt: number };
+
+/**
  * How far the subagent run itself got. An active run also says which live
  * phase it is in: one `active` kind refined by a field, so the nine
  * transitions that test the process kind never have to decide what a steer,
@@ -54,6 +64,7 @@ type ProcessStatus =
       queuedAt: number;
       startedAt: number;
       phase: LivePhase;
+      turn: TurnOrigin;
     }
   | {
       kind: "settling";
@@ -136,22 +147,23 @@ export function activateRun(state: RunState): RunState {
       queuedAt: state.process.queuedAt,
       startedAt: state.process.startedAt,
       phase: "running",
+      turn: { kind: "assigned" },
     },
     shell: state.shell,
   };
 }
 
 /**
- * The watchdog's reading of a live run. Only an active process carries a live
- * phase: a queued run has no pane to read, and a run past `active` is over.
- * A reading the run already has is a no-op, so a sweep that finds nothing new
- * commits nothing.
+ * The watchdog's reading of a run. Only an active process carries a live
+ * phase: a queued run has no pane to read, and a stalled reading never moves
+ * a settled run. A settled run takes a new turn on a live reading the sweep
+ * reports after seeing its pane quiet; the settlement it leaves stays on the
+ * turn so a quiet end can restore it instead of stalling that turn. A reading
+ * the run already has is a no-op, so a sweep that finds nothing new commits
+ * nothing.
  */
 export function observeRunPhase(state: RunState, phase: LivePhase): RunState {
   if (state.shell === "dropped") return unchanged(state);
-  // A settled run is inactive: a quiet pane never stalls it, so a stalled
-  // reading is not a transition. A pane that starts working again is a new
-  // turn, so the run returns to the live phase that turn is in.
   if (state.process.kind === "settled") {
     if (!state.process.started || phase === "stalled") return unchanged(state);
     return {
@@ -160,12 +172,20 @@ export function observeRunPhase(state: RunState, phase: LivePhase): RunState {
         queuedAt: state.process.queuedAt,
         startedAt: state.process.startedAt,
         phase,
+        turn: {
+          kind: "continued",
+          terminal: state.process.terminal,
+          completedAt: state.process.completedAt,
+        },
       },
       shell: state.shell,
     };
   }
   if (state.process.kind !== "active") return unchanged(state);
   if (state.process.phase === phase) return unchanged(state);
+  // A continued turn keeps its carried settlement while it is live, so a later
+  // report is still processed as a follow-up/revised completion. A stall is an
+  // observed live phase like any other, not a restoration of the settlement.
   return {
     process: { ...state.process, phase },
     shell: state.shell,
@@ -231,6 +251,8 @@ export function failStart(
 /**
  * A live process takes its terminal and enters the settle pass. The outcome
  * ends a disposal: shell returns to held so the settlement reports normally.
+ * A started run already at rest settles again when its deliverable is
+ * rewritten; only the report that rewrote it can do that.
  */
 export function enterSettling(
   state: RunState,
@@ -238,8 +260,15 @@ export function enterSettling(
   completedAt: number,
 ): RunState {
   if (state.shell === "dropped") return unchanged(state);
-  if (state.process.kind !== "launching" && state.process.kind !== "active")
+  if (state.process.kind === "settled") {
+    if (!state.process.started || terminal.kind !== "completed")
+      return unchanged(state);
+  } else if (
+    state.process.kind !== "launching" &&
+    state.process.kind !== "active"
+  ) {
     return unchanged(state);
+  }
   return {
     process: {
       kind: "settling",
@@ -304,6 +333,7 @@ export function reviveRun(state: RunState, startedAt: number): RunState {
       queuedAt: state.process.queuedAt,
       startedAt,
       phase: "running",
+      turn: { kind: "assigned" },
     },
     shell: state.shell,
   };
@@ -339,6 +369,7 @@ export function restoreRun(
           queuedAt: lifecycle.startedAt,
           startedAt: lifecycle.startedAt,
           phase: lifecycle.phase,
+          turn: { kind: "assigned" },
         },
         shell: "held",
       };

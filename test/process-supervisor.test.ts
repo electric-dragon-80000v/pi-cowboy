@@ -181,7 +181,6 @@ function makeFixture(
     stopInitiator?: StopInitiator;
     agent?: AgentSnapshot | (() => AgentSnapshot | undefined);
     stopResult?: boolean;
-    onFollowUp?: (deliverable: string) => void;
   } = {},
 ): Fixture {
   const host = new FakeAgentHost({
@@ -192,7 +191,6 @@ function makeFixture(
   const supervisor = new ProcessSupervisorEngine(host, deliverable, {
     pollMs: options.pollMs ?? 1_000,
     stopInitiator: options.stopInitiator,
-    onFollowUp: options.onFollowUp,
   });
   return { host, deliverable, supervisor };
 }
@@ -567,26 +565,35 @@ describe("ProcessSupervisorEngine.watch — lifecycle", () => {
     vi.useRealTimers();
   });
 
-  it("resolves immediately with the stored outcome when watch() is called after settlement", async () => {
-    const { host, deliverable, supervisor } = makeFixture({
+  it("waits for the next report after a settlement instead of replaying the last one", async () => {
+    const { deliverable, supervisor } = makeFixture({
       agent: workingAgent,
     });
     await supervisor.start(PLAN, REF);
     const firstWatch = supervisor.watch();
     deliverable.report = "done";
-    host.setObservation(doneAgent);
     await vi.advanceTimersByTimeAsync(2_000); // report + confirm
-    await expect(firstWatch).resolves.toMatchObject({ kind: "completed" });
-    // A post-settlement watch replays the outcome, never a throw.
-    const replay = supervisor.watch();
-    await expect(replay).resolves.toMatchObject({ kind: "completed" });
+    await expect(firstWatch).resolves.toMatchObject({
+      kind: "completed",
+      deliverable: "done",
+    });
+
+    // One watch settles one report; the next watch waits for the next report.
+    const secondWatch = supervisor.watch();
+    deliverable.report = "and one more thing";
+    expect(await advancePolls(secondWatch, 1)).toBe("pending");
+    expect(await advancePolls(secondWatch, 1)).toBe("settled");
+    await expect(secondWatch).resolves.toMatchObject({
+      kind: "completed",
+      deliverable: "and one more thing",
+    });
   });
 
   it("rejects a second watch while one is pending", async () => {
     const { supervisor } = makeFixture({ agent: workingAgent });
     await supervisor.start(PLAN, REF);
     const firstWatch = supervisor.watch();
-    await expect(supervisor.watch()).rejects.toThrow(/already active/);
+    await expect(supervisor.watch()).rejects.toThrow(/already waiting/);
     expect(firstWatch).toBeDefined();
   });
 });
@@ -694,7 +701,7 @@ describe("ProcessSupervisorEngine.stop — stop keys, then confirm, never closes
     await expect(supervisor.stop(8_000)).resolves.toBe(false);
   });
 
-  it("returns false after a completed settlement and leaves the completed outcome", async () => {
+  it("still stops the watch after a completed settlement and ends it with stopped", async () => {
     const { host, deliverable, supervisor } = makeFixture({
       agent: workingAgent,
     });
@@ -704,7 +711,11 @@ describe("ProcessSupervisorEngine.stop — stop keys, then confirm, never closes
     host.setObservation(doneAgent);
     await vi.advanceTimersByTimeAsync(2_000);
     await expect(watchPromise).resolves.toMatchObject({ kind: "completed" });
-    await expect(supervisor.stop(8_000)).resolves.toBe(false);
+    await expect(supervisor.stop(8_000)).resolves.toBe(true);
+    await expect(supervisor.watch()).resolves.toEqual({
+      kind: "stopped",
+      initiator: "user",
+    });
   });
 });
 
@@ -831,8 +842,8 @@ describe("ProcessSupervisorEngine.abandon — disposal only, never a settlement"
 });
 
 /**
- * A settled run keeps its pane, so the same watch keeps polling it: a later
- * report is news for the caller rather than a second settlement.
+ * A settled run keeps its pane, so the watch keeps polling it: every later
+ * report settles that turn through the next watch(), the same way the first did.
  */
 describe("ProcessSupervisorEngine.watch — reports after settlement", () => {
   beforeEach(() => {
@@ -842,76 +853,66 @@ describe("ProcessSupervisorEngine.watch — reports after settlement", () => {
     vi.useRealTimers();
   });
 
-  /** A fixture whose follow-ups land in the returned list. */
-  function followUpFixture(): Fixture & { followUps: string[] } {
-    const followUps: string[] = [];
-    return {
-      ...makeFixture({
-        onFollowUp: (deliverable) => followUps.push(deliverable),
-      }),
-      followUps,
-    };
-  }
-
-  it("delivers a later turn's report as a follow-up, leaving the outcome untouched", async () => {
-    const { deliverable, supervisor, followUps } = followUpFixture();
+  it("settles a later turn's report through the next watch", async () => {
+    const { deliverable, supervisor } = makeFixture();
     await supervisor.start(PLAN, REF);
-    const watchPromise = supervisor.watch();
-
+    const firstWatch = supervisor.watch();
     deliverable.report = "first answer";
-    expect(await advancePolls(watchPromise, 2)).toBe("settled");
-    await expect(watchPromise).resolves.toMatchObject({
+    expect(await advancePolls(firstWatch, 2)).toBe("settled");
+    await expect(firstWatch).resolves.toMatchObject({
       kind: "completed",
       deliverable: "first answer",
     });
-    expect(followUps).toEqual([]);
 
-    // The run kept working in its pane: the same watch finds the new report.
+    // The run kept working in its pane: the next watch finds the new report.
+    const nextWatch = supervisor.watch();
     deliverable.report = "and one more thing";
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(followUps).toEqual(["and one more thing"]);
-    // The run stays settled: a follow-up never rewrites the outcome.
-    await expect(watchPromise).resolves.toMatchObject({
+    expect(await advancePolls(nextWatch, 2)).toBe("settled");
+    await expect(nextWatch).resolves.toMatchObject({
       kind: "completed",
-      deliverable: "first answer",
+      deliverable: "and one more thing",
     });
   });
 
-  it("does not announce a rewrite that repeats the delivered words", async () => {
-    const { deliverable, supervisor, followUps } = followUpFixture();
+  it("does not settle a rewrite that repeats the delivered words", async () => {
+    const { deliverable, supervisor } = makeFixture();
     await supervisor.start(PLAN, REF);
-    void supervisor.watch();
+    const firstWatch = supervisor.watch();
     deliverable.report = "same words";
-    await vi.advanceTimersByTimeAsync(4_000);
+    expect(await advancePolls(firstWatch, 2)).toBe("settled");
+    await expect(firstWatch).resolves.toMatchObject({ kind: "completed" });
 
     // The child re-saved its report without changing a word: the parent already
     // holds that deliverable, so a second write of it is not a report.
+    const nextWatch = supervisor.watch();
     deliverable.report = "same words";
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect(followUps).toEqual([]);
+    expect(await advancePolls(nextWatch, 4)).toBe("pending");
   });
 
   it("never repeats a report it already delivered", async () => {
-    const { deliverable, supervisor, followUps } = followUpFixture();
+    const { deliverable, supervisor } = makeFixture();
     await supervisor.start(PLAN, REF);
-    void supervisor.watch();
+    const firstWatch = supervisor.watch();
     deliverable.report = "the only answer";
+    expect(await advancePolls(firstWatch, 2)).toBe("settled");
+    await expect(firstWatch).resolves.toMatchObject({ kind: "completed" });
+
+    const nextWatch = supervisor.watch();
     // Well past settlement: the unchanged file is read over and over.
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(followUps).toEqual([]);
+    expect(await advancePolls(nextWatch, 10)).toBe("pending");
   });
 
-  it("reports nothing more once detach() ends the watch", async () => {
-    const { deliverable, supervisor, followUps } = followUpFixture();
+  it("settles nothing more once detach() ends the watch", async () => {
+    const { deliverable, supervisor } = makeFixture();
     await supervisor.start(PLAN, REF);
-    void supervisor.watch();
+    const firstWatch = supervisor.watch();
     deliverable.report = "first answer";
-    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await advancePolls(firstWatch, 2)).toBe("settled");
 
     supervisor.detach();
     expect(vi.getTimerCount()).toBe(0);
+    const nextWatch = supervisor.watch();
     deliverable.report = "too late";
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(followUps).toEqual([]);
+    expect(await advancePolls(nextWatch, 10)).toBe("pending");
   });
 });
