@@ -1,3 +1,10 @@
+# [0.54.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.53.2...v0.54.0) (2026-12-15)
+
+
+### Features
+
+* **agents:** support optional base_branch for new worktrees ([851fd19](https://github.com/electric-dragon-80000v/pi-cowboy/commit/851fd1943e52ed95b400b7075a7035a63408df66))
+
 ## [0.53.2](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.53.1...v0.53.2) (2026-12-13)
 
 
