@@ -125,10 +125,10 @@ export interface PaneControl {
   /**
    * Tell the pane's foreground process its terminal has focus. A TUI that
    * ignores keys until it is told so needs the focus report (`\u001b[I`)
-   * before it takes input; the multiplexer owns those bytes, in their own
-   * write, so a harness never composes the sequence itself. Fusing the report
-   * with the message lets the focus transition discard the message, so a
-   * caller reports focus first and writes the message after.
+   * before it takes input; the multiplexer owns those bytes, so a harness
+   * never composes the sequence itself. A caller reports focus before writing
+   * the message; a multiplexer whose transport cannot write the report alone
+   * carries it with the next `submit` instead.
    *
    * This is not `AgentView.focus`: that focuses the tab in the human's window,
    * stealing it. This writes only to the pane, and is safe while the user is

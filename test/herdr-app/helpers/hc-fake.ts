@@ -34,6 +34,8 @@ export interface FakeTerminal {
 export interface ExecCall {
   cmd: string;
   args: string[];
+  /** Environment overrides when the command ran under `/usr/bin/env`. */
+  env?: Readonly<Record<string, string>>;
 }
 
 interface Answer {
@@ -89,8 +91,28 @@ export class FakeHc {
   private next = 1;
 
   readonly pi: ExtensionAPI = {
-    exec: async (cmd: string, args: string[]) => {
-      this.calls.push({ cmd, args: [...args] });
+    exec: async (called: string, rawArgs: string[]) => {
+      let cmd = called;
+      let args = rawArgs;
+      let env: Record<string, string> | undefined;
+      if (cmd === "/usr/bin/env") {
+        env = {};
+        let at = 0;
+        while (at < args.length) {
+          const pair = args[at]!;
+          const equals = pair.indexOf("=");
+          if (equals <= 0) break;
+          env[pair.slice(0, equals)] = pair.slice(equals + 1);
+          at++;
+        }
+        cmd = args[at]!;
+        args = args.slice(at + 1);
+      }
+      this.calls.push({
+        cmd,
+        args: [...args],
+        ...(env === undefined ? {} : { env }),
+      });
       if (cmd !== "hc") return this.other(cmd, args);
       try {
         const out = this.dispatch(args);

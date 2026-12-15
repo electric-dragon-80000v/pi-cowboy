@@ -77,6 +77,14 @@ function checkoutRequest(branch = "cow-fix-login-01234567"): ViewRequest {
   };
 }
 
+/** The window commands that would move what the person sees. */
+function viewCommands(app: FakeApp): string[] {
+  const moving = new Set(["agent.focus", "tab.select", "space.select"]);
+  return app.calls
+    .map((call) => call.command)
+    .filter((command) => moving.has(command));
+}
+
 /** A placement started and taken over by a status-reporting agent. */
 async function startedAgent(
   request: ViewRequest = checkoutRequest(),
@@ -653,7 +661,7 @@ describe("hc pane.submit", () => {
     expect(terminal.sent.at(-1)).toBe('say "hi_there!"');
   });
 
-  it("refuses a focus report fused into the message: use focusPane", async () => {
+  it("refuses a focus report fused into the message", async () => {
     const { ref, terminal } = await startedAgent();
     const sends = hc.hcCalls("send").length;
 
@@ -851,38 +859,82 @@ describe("hc pane.submit", () => {
   });
 });
 
-const focusable = (pane: PaneControl): HcPaneLike => pane as HcPaneLike;
-
-type HcPaneLike = PaneControl & {
-  focusPane(paneId: string): Promise<void>;
-};
-
-describe("hc pane.focusPane", () => {
-  it("triggers desktop focus so the terminal reports focus", async () => {
+describe("hc pane focus", () => {
+  it("writes the focus report with the message, outside the paste, and moves no view", async () => {
     const app = new FakeApp(hc);
     hc.other = app.exec;
-    const { ref } = await startedAgent();
-    const callsBefore = app.calls.length;
+    const { ref, terminal } = await startedAgent();
+    const rt = runtime();
+    const sent = terminal.sent.length;
+    const keys = terminal.keys.length;
+
+    await rt.pane.focusPane!(ref.paneId);
+
+    // Nothing is written before the message: herdr-core's only write also
+    // presses Enter, and an Enter on an empty composer can take a suggestion.
+    expect(terminal.sent).toHaveLength(sent);
+    expect(terminal.keys).toHaveLength(keys);
+
+    await rt.pane.submit!(
+      ref.paneId,
+      "tighten the loop",
+      terminal.foregroundPid,
+      new AbortController().signal,
+    );
+
+    // herdr-core removes one `ESC[201~` from the text before wrapping it in a
+    // bracketed paste. The split marker survives as a paste end, so the message
+    // is pasted first and the report after it is raw input. The caller id is
+    // empty so no `<hc from="…">` note wraps the text.
+    expect(terminal.sent.slice(sent)).toEqual([
+      "tighten the loop\u001b[20\u001b[201~1~\u001b[I",
+    ]);
+    expect(hc.calls.at(-1)).toMatchObject({
+      cmd: "hc",
+      env: { HC_TERMINAL_ID: "" },
+    });
+    expect(terminal.keys).toHaveLength(keys);
+    expect(viewCommands(app)).toEqual([]);
+  });
+
+  it("takes the focus request once: a later submit travels plain", async () => {
+    const { ref, terminal } = await startedAgent();
+    const rt = runtime();
+    const signal = new AbortController().signal;
+
+    await rt.pane.focusPane!(ref.paneId);
+    await rt.pane.submit!(ref.paneId, "first", terminal.foregroundPid, signal);
+    await rt.pane.submit!(ref.paneId, "second", terminal.foregroundPid, signal);
+
+    expect(terminal.sent.slice(-2)).toEqual([
+      "first\u001b[20\u001b[201~1~\u001b[I",
+      "second",
+    ]);
+    expect(hc.calls.at(-1)).not.toHaveProperty("env");
+  });
+
+  it("presses the second Enter without showing anything when no window answers", async () => {
+    const { ref, terminal } = await startedAgent();
+    hc.sendStarts = false;
+    hc.onKeys = (t, keys) => {
+      if (keys.includes("enter")) t.status = "working";
+    };
 
     await expect(
-      focusable(runtime().pane).focusPane(ref.paneId),
-    ).resolves.toBeUndefined();
-    const focusCall = app.calls
-      .slice(callsBefore)
-      .find((call) => call.args[0] === "agent.focus");
-    expect(focusCall).toBeDefined();
-    expect(focusCall!.args).toContain(ref.paneId);
+      runtime().pane.promptAgent!(ref.paneId, "hi"),
+    ).resolves.toEqual({ kind: "submitted" });
+    expect(terminal.keys).toEqual(["enter"]);
   });
 });
 
 describe("hc pane.sendText", () => {
-  it("refuses an escape sequence: report focus through focusPane", async () => {
+  it("refuses an escape sequence: herdr-core types key names", async () => {
     const { ref } = await startedAgent();
     const keys = hc.hcCalls("keys").length;
 
     await expect(
       runtime().pane.sendText!(ref.paneId, "\u001b[I"),
-    ).rejects.toThrow(/focusPane/);
+    ).rejects.toThrow(/types key names/);
     expect(hc.hcCalls("keys")).toHaveLength(keys);
   });
 

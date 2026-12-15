@@ -186,6 +186,20 @@ export interface HcRunRequest {
   readonly outliveParent?: boolean;
 }
 
+/**
+ * The suffix that writes a terminal focus report after pasted text.
+ *
+ * herdr-core writes no raw bytes into a terminal: `send` pastes text and
+ * presses Enter. For a program with bracketed paste on (DECSET 2004) it wraps
+ * the text in `ESC[200~ … ESC[201~`, where a focus report is paste data and
+ * never reaches the program's focus handling. Before wrapping, herdr-core
+ * removes `ESC[201~` from the text once; the split marker below comes back
+ * out as a complete `ESC[201~`, closing the paste. The report after it is raw
+ * input. The text comes first so the paste is never empty: a TUI may read the
+ * system clipboard when it receives an empty paste.
+ */
+const FOCUS_REPORT_SUFFIX = "\u001b[20\u001b[201~1~\u001b[I";
+
 /** Commands against hc's terminals. Throws HcError unless a method says otherwise. */
 export class HcTerminals {
   constructor(private readonly transport: HcTransport) {}
@@ -303,6 +317,32 @@ export class HcTerminals {
       target,
       text,
     ]);
+    return parseSendResult(result);
+  }
+
+  /**
+   * Paste text and press Enter after a raw terminal focus report, in one hc
+   * send. The report and the message are one write because herdr-core has no
+   * write that sends the report alone: `hc send` always appends an Enter, and
+   * an Enter on an empty composer can take a suggestion the person never chose.
+   * `onlyIf` is the same status precondition as `send`.
+   */
+  async sendWithFocus(
+    target: string,
+    text: string,
+    onlyIf?: "idle" | "working",
+  ): Promise<HcSendResult> {
+    const result = await this.transport.call(
+      [
+        "send",
+        ...(onlyIf === undefined ? [] : ["--if", onlyIf]),
+        // A message may begin with `-`; it is text, never an option.
+        "--",
+        target,
+        text + FOCUS_REPORT_SUFFIX,
+      ],
+      { withoutCaller: true },
+    );
     return parseSendResult(result);
   }
 

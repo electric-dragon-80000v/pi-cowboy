@@ -1046,6 +1046,8 @@ async function pressEnterForLostSubmit(
 
 function createHcPane(core: HcRuntimeCore): HcPane {
   const { terminals } = core;
+  /** Panes whose harness asked for a terminal focus report before its next message. */
+  const wantsFocus = new Set<string>();
 
   const waitFor = async (
     paneId: string,
@@ -1177,6 +1179,13 @@ function createHcPane(core: HcRuntimeCore): HcPane {
         );
       }
     },
+    // The terminal focus report, for harnesses that asked for one. herdr-core
+    // cannot write the report alone: its only write pastes and presses Enter,
+    // and an Enter on an empty composer can take a suggestion. The request is
+    // kept until the next `submit`, which writes the report with the message.
+    focusPane: async (paneId) => {
+      wantsFocus.add(paneId);
+    },
     // Raw bytes without Enter, composed from key names: hc's `send` always
     // submits, and only `keys` writes without it. Every character maps to
     // one key up front, so an unmappable one fails before anything is
@@ -1188,18 +1197,10 @@ function createHcPane(core: HcRuntimeCore): HcPane {
       if (text === "") return;
       if (text.includes("\u001b"))
         throw new HcError(
-          `cannot send an escape sequence to terminal ${paneId}: report focus through focusPane`,
+          `cannot send an escape sequence to terminal ${paneId}: herdr-core types key names, not bytes`,
           undefined,
         );
       await terminals.keys(paneId, textToKeys(paneId, text));
-    },
-    // The terminal-focus report. On herdr-app the terminal emulator
-    // (xterm.js) emits the focus report (\u001b[I) when its terminal is
-    // focused, so triggering desktop focus is what actually reports focus to
-    // the process. This stays apart from the message so the focus transition
-    // cannot discard it.
-    focusPane: async (paneId) => {
-      await core.app.focusAgent(paneId);
     },
     // The program a write would reach: the terminal's foreground, or nothing
     // while the shell that started it is in front. `submit` re-checks the id as
@@ -1223,6 +1224,10 @@ function createHcPane(core: HcRuntimeCore): HcPane {
     // hc names only the foreground group's leader, so a nested agent passes
     // by group membership (its pid shares the leader's pgid in the core
     // machine's process table), exactly the TUI's `foreground_processes` check.
+    // A program that ignores keys while its pane is unfocused takes the paste
+    // and drops the Enter. A harness that needs a focus report asks for it with
+    // `focusPane`; this write sends the report after the message paste, outside
+    // it, so the Enter arrives while the pane is focused.
     submit: async (paneId, text, pid, signal) => {
       if (
         !Number.isSafeInteger(pid) ||
@@ -1230,7 +1235,8 @@ function createHcPane(core: HcRuntimeCore): HcPane {
         Array.from(text).some((character) => {
           const code = character.charCodeAt(0);
           // LF is a newline in a TUI's composer, never its submit key (that is CR).
-          // Escape is refused: terminal focus travels only through `focusPane`.
+          // Escape is refused: a control byte in the text is a key press, and
+          // a message must not carry one.
           return (code < 32 && code !== 0x0a) || code === 127;
         })
       ) {
@@ -1255,9 +1261,15 @@ function createHcPane(core: HcRuntimeCore): HcPane {
       }
       signal.throwIfAborted();
       // Paste, not key events: only the paste carries the full alphabet.
-      // The harness already sent any focus report via `sendText`, so the
-      // body travels clean and the fused Enter commits it.
-      await terminals.send(paneId, text);
+      // When the harness asked for focus, the report follows the message in
+      // one write; the fused Enter commits it while the pane is focused. An
+      // empty message cannot use that write: its paste would be empty.
+      const focus = wantsFocus.delete(paneId);
+      if (focus && text !== "") {
+        await terminals.sendWithFocus(paneId, text);
+      } else {
+        await terminals.send(paneId, text);
+      }
     },
     waitForVisibleOutput: async (paneId, output, timeoutMs) => {
       await waitFor(paneId, output, 0, timeoutMs);

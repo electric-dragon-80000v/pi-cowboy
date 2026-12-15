@@ -50,10 +50,14 @@ export class HcTransport {
    * prints prose to a terminal, and a caller must not depend on whether pi.exec
    * happens to give it one. It goes straight after the subcommand, because
    * everything after a caller's `--` is positional.
+   *
+   * `withoutCaller` runs the CLI with an empty `HC_TERMINAL_ID`, so herdr-core
+   * does not treat this terminal as the sender and does not wrap the target's
+   * input in a `<hc from="…">` note.
    */
   async call(
     args: readonly [string, ...string[]],
-    opts?: { timeoutMs?: number },
+    opts?: { timeoutMs?: number; withoutCaller?: boolean },
   ): Promise<unknown> {
     const [command, ...rest] = args;
     const stdout = await this.run([command, "--json", ...rest], opts);
@@ -70,11 +74,17 @@ export class HcTransport {
 
   private async run(
     args: readonly string[],
-    opts?: { timeoutMs?: number },
+    opts?: { timeoutMs?: number; withoutCaller?: boolean },
   ): Promise<string> {
-    const result = await this.pi.exec(HC_BINARY, [...args], {
-      timeout: opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    });
+    const options = { timeout: opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS };
+    const result =
+      opts?.withoutCaller === true
+        ? await this.pi.exec(
+            "/usr/bin/env",
+            ["HC_TERMINAL_ID=", HC_BINARY, ...args],
+            options,
+          )
+        : await this.pi.exec(HC_BINARY, [...args], options);
     if (result.code !== 0) {
       const failure = parseFailure(result.stderr.trim());
       const printed = (result.stderr.trim() || result.stdout.trim()).slice(
