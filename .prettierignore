@@ -2,3 +2,4 @@
 # It is never hand-edited, and reformatting it would be undone by the next one.
 CHANGELOG.md
 *.mp4
+pnpm-lock.yaml
