@@ -143,6 +143,14 @@ jobs:
           curl -fsSL https://herdr.dev/install.sh | sh
           "$HOME/.local/bin/herdr" --version
 
+      # The claude staging test runs in this suite too and fails when the CLI is
+      # missing; install the latest claude the same way the dedicated job does.
+      - name: Install the latest claude
+        run: curl -fsSL https://claude.ai/install.sh | bash
+
+      - name: Verify the claude binary
+        run: claude --version
+
       # Point the tests' temp repos at a real ext4 mount, so the fallback and
       # checkout paths run against a volume that genuinely cannot clone.
       - name: Pin the temp volume to an ext4 mount
@@ -158,7 +166,12 @@ jobs:
           done
           echo "no ext4 mount found; using the runner's default temp dir"
 
+      # PI_COWBOY_REQUIRE_CLAUDE turns a missing binary into a failing test
+      # instead of a silent skip, so the only way this job passes is by running
+      # the claude staging assertions above.
       - name: Run integration tests
+        env:
+          PI_COWBOY_REQUIRE_CLAUDE: "1"
         run: pnpm run test:integration-no-cow
 
   # opencode is someone else's binary and its config formats are undocumented, so
@@ -259,6 +272,55 @@ jobs:
           PI_COWBOY_REQUIRE_CODEX: "1"
         run: pnpm exec vitest run --project integration-no-cow test/codex-harness.integration.test.ts
 
+  # claude is someone else's binary and its staged config and argv are
+  # undocumented, so the one thing that can prove the staging module still works
+  # is a real claude — and the one thing that keeps it honest is installing the
+  # latest release every run. The install is deliberately unpinned: a new claude
+  # that stops reading the staged files, or refuses the argv the harness builds,
+  # must redden CI on the release that breaks it, not on a version someone
+  # remembered to bump. A dedicated job keeps that signal separate from the
+  # herdr/btrfs integration signal, needs no clone-capable volume, and pins
+  # nothing. The test answers through a loopback mock server it starts itself,
+  # so the job needs no credential secret.
+  integration-claude:
+    name: Integration Tests (latest claude)
+    runs-on: ubuntu-latest
+    needs: validate
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up pnpm and Node.js 24.20.0
+        uses: pnpm/setup@v3
+        with:
+          runtime: node@24.20.0
+          cache: true # the pnpm store, keyed on pnpm-lock.yaml's content hash
+          # pnpm and Node only; installing is the explicit step below.
+          install: false
+
+      - name: Install dependencies
+        run: HUSKY=0 pnpm install --frozen-lockfile
+
+      # The native installer places the launcher at ~/.local/bin/claude; the
+      # next step puts that directory on PATH for the steps below.
+      - name: Install the latest claude
+        run: curl -fsSL https://claude.ai/install.sh | bash
+
+      - name: Put the claude bin on PATH
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # A broken install must fail the job here.
+      - name: Verify the claude binary
+        run: claude --version
+
+      # PI_COWBOY_REQUIRE_CLAUDE turns a missing binary into a failing test
+      # instead of a silent skip, so the only way this job passes is by running
+      # the assertions above.
+      - name: Run the claude staging integration test
+        env:
+          PI_COWBOY_REQUIRE_CLAUDE: "1"
+        run: pnpm exec vitest run --project integration-no-cow test/claude-staging.integration.test.ts
+
   # Both integration projects on a btrfs loop device, so the clone path actually
   # clones. The tests' temp repos land on the volume through TMPDIR
   # (os.tmpdir() honours it).
@@ -291,6 +353,14 @@ jobs:
           curl -fsSL https://herdr.dev/install.sh | sh
           "$HOME/.local/bin/herdr" --version
 
+      # The claude staging test runs in this suite too and fails when the CLI is
+      # missing; install the latest claude the same way the dedicated job does.
+      - name: Install the latest claude
+        run: curl -fsSL https://claude.ai/install.sh | bash
+
+      - name: Verify the claude binary
+        run: claude --version
+
       - name: Mount a btrfs loop device
         run: |
           sudo apt-get update -qq
@@ -317,4 +387,5 @@ jobs:
       - name: Run integration tests
         env:
           TMPDIR: /mnt/cow
+          PI_COWBOY_REQUIRE_CLAUDE: "1"
         run: pnpm run test:integration
