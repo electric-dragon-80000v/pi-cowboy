@@ -58,6 +58,9 @@ const REQUIRE_ENV_VAR = "PI_COWBOY_REQUIRE_OPENCODE";
 /** Whether the machine has an opencode to run against. */
 const opencodeMissing = commandPath("opencode") === undefined;
 
+/** Whether a missing binary must fail this file rather than skip it. */
+const opencodeRequired = process.env[REQUIRE_ENV_VAR] === "1";
+
 /** Text only the run's transcript may contain, and text it must not. */
 const USER_TEXT = "Summarize the failing test.";
 const COMPACTION_SUMMARY = "SECRET-COMPACTION-SUMMARY: earlier work condensed";
@@ -437,6 +440,17 @@ describe.skipIf(opencodeMissing)(
       await expect(
         opencodeHarness.readHandoverRecords!(request()),
       ).rejects.toThrow(`could not export opencode session ${runId}`);
+    });
+  },
+);
+
+describe.runIf(opencodeMissing && opencodeRequired)(
+  "opencode session export requires the binary",
+  () => {
+    it("fails instead of skipping", () => {
+      expect.fail(
+        `no opencode binary on PATH while ${REQUIRE_ENV_VAR}=1; CI must install the latest opencode`,
+      );
     });
   },
 );

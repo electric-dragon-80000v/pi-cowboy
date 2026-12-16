@@ -216,10 +216,10 @@ jobs:
       # PI_COWBOY_REQUIRE_OPENCODE turns a missing binary into a failing test
       # instead of a silent skip, so the only way this job passes is by running
       # the assertions above.
-      - name: Run the opencode staging integration test
+      - name: Run the opencode integration tests
         env:
           PI_COWBOY_REQUIRE_OPENCODE: "1"
-        run: pnpm exec vitest run --project integration-no-cow test/opencode-staging.integration.test.ts
+        run: pnpm exec vitest run --project integration-no-cow test/opencode-staging.integration.test.ts test/opencode-session-export.integration.test.ts
 
   # codex is someone else's binary and its config-override parsing is
   # undocumented, so the one thing that can prove the launch flags still work
