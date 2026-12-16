@@ -428,7 +428,7 @@ describe("worktree command — failures", () => {
     expect(notifications(session)).toContain(
       "Cannot create a worktree: this session is not inside a git repository.",
     );
-    // The refusal lands before the (now conditional) checkout screen.
+    // The refusal lands before the conditional checkout screen.
     expect(session.screenCount).toBe(1);
     expect(launcher.createWorktreeCheckout).not.toHaveBeenCalled();
   });

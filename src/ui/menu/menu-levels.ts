@@ -216,8 +216,8 @@ export class LevelStack {
       own = body;
       swap(body);
     };
-    // A synchronous builder mounts now: an in-place submenu used to appear on
-    // the keypress that opened it, and a level does the same.
+    // A synchronous builder mounts in this turn, so a level opened from a
+    // keypress appears on it.
     const built = entry.build(steps);
     if (built instanceof Promise) void built.then(mount);
     else mount(built);

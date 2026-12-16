@@ -1,4 +1,4 @@
-/** numeric-input-submenu.ts — numeric input (createNumericSubmenu), schema-checked numeric input (createSchemaSubmenu) and plain text input (createInputSubmenu). */
+/** numeric-input.ts — numeric input (createNumericSubmenu), schema-checked numeric input (createSchemaSubmenu) and plain text input (createInputSubmenu). */
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Input, type Component } from "@earendil-works/pi-tui";

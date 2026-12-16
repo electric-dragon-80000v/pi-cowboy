@@ -15,7 +15,6 @@ export class SwappableView implements Component {
     this.active = initial;
   }
 
-  /** Show `body` in place of the body showing now. */
   activate(body: Component): void {
     this.active = body;
   }

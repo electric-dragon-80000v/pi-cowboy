@@ -1,5 +1,5 @@
 /**
- * settings-list-wrapper.ts — title bar and separators around a SettingsList or SelectList.
+ * settings-list.ts — title bar and separators around a SettingsList or SelectList.
  * Menus close via Escape, back-arrow, and Ctrl-C.
  */
 

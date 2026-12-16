@@ -8,7 +8,6 @@
  * back on the second, and the screen never learns that anything else was there.
  */
 
-/** The events a screen emits. */
 export const UI_EVENTS = {
   /** A screen is about to be mounted over the ui. */
   SCREEN_OPEN: "screen:open",
@@ -19,7 +18,6 @@ export const UI_EVENTS = {
 /** Every event name, flattened out of `UI_EVENTS`. */
 type Flatten<T> = T extends object ? Flatten<T[keyof T]> : T;
 
-/** One of the events a screen emits. */
 export type UiEvent = Flatten<typeof UI_EVENTS>;
 
 /** What each event takes: nothing, for now. */
@@ -28,7 +26,6 @@ type UiEventHandlers = {
   [UI_EVENTS.SCREEN_CLOSE]: () => void | Promise<void>;
 };
 
-/** A handler for one event, as `on` takes it. */
 export type UiEventHandler<E extends UiEvent> = UiEventHandlers[E];
 
 /**

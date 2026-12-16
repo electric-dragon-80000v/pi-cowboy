@@ -32,7 +32,6 @@ export type SubmenuFactory = NonNullable<SettingItem["submenu"]>;
 /** Notification sink (ctx.ui.notify), so row builders skip the full context. */
 export type Notify = ActionNotify;
 
-/** Group header marker. */
 const GROUP_HEADER_KIND = "group-header";
 type GroupHeaderItem = SettingItem & { kind: typeof GROUP_HEADER_KIND };
 

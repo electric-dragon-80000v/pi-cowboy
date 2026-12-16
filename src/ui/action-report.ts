@@ -18,7 +18,6 @@ export type ActionNotify = (
   type?: "info" | "warning" | "error",
 ) => void;
 
-/** The UI surface the stages call through: the notify sink and the live theme. */
 export interface ActionTarget {
   notify: ActionNotify;
   readonly theme: Theme;
@@ -39,7 +38,6 @@ export interface ActionReport {
   outcome(severity: "success" | "warning" | "error", message: string): void;
 }
 
-/** Bind the three stages to a UI context. */
 export function actionReport(target: ActionTarget): ActionReport {
   const check = target.theme.fg("success", "✓");
   const cross = target.theme.fg("error", "✗");

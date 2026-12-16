@@ -7,11 +7,11 @@
  * level popped — which is why a flow that reports a result and a flow the user
  * backed out of are the same one step up.
  *
- * Screens that predate the stack still ask `ScreenHost.open` for a screen of
- * their own; that call is a push now (`open`), resolving with the value the
- * level was closed with. Rows that used to host a pi-tui submenu go through
- * `pushableItems`, which turns each `submenu:` factory into a level, so the
- * library never mounts a child of its own.
+ * A flow opens a screen of its own through `ScreenHost.open`; that call pushes
+ * a level (`open`), resolving with the value the level was closed with. Rows
+ * that host a pi-tui submenu go through `pushableItems`, which turns each
+ * `submenu:` factory into a level, so the library never mounts a child of its
+ * own.
  */
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
@@ -224,8 +224,8 @@ export function pushableItems(
       // closed-submenu marker; there is nothing of its own to host.
       if (body === CLOSED_SUBMENU) return CLOSED_SUBMENU;
       opened = true;
-      // The child is a screen of its own now, so it gets the frame the list it
-      // came from used to draw around it — unless it brings one already.
+      // The child is a screen of its own, so it gets the frame the list it
+      // came from draws around it — unless it brings one already.
       nav.push(({ theme, nav: pushedNav }) => {
         childNav = pushedNav;
         return body instanceof SettingsListWrapper

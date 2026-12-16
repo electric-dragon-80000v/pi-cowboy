@@ -106,7 +106,6 @@ export type BackgroundColor = (text: string) => string;
  */
 export const GRASS_RGB = "76;175;80";
 
-/** Paints `text` with the grass's green behind it. */
 export function greenBackground(text: string): string {
   return `\x1b[48;2;${GRASS_RGB}m${text}\x1b[49m`;
 }
@@ -381,7 +380,6 @@ const PASTURE_OVERLAY: OverlayOptions = {
   nonCapturing: true,
 };
 
-/** One cell as it prints: a cow, a sleeper, a dropping, or the empty grass between them. */
 function cellText(cell: PastureCell): string {
   if (cell === "cow") return AGENT_MARKER;
   if (cell === "stalled") return STALLED_MARKER;

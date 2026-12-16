@@ -14,11 +14,6 @@ export interface NavigableList<T = unknown> {
   selectedIndex: number | null;
 }
 
-/**
- * pi-tui's private list fields, which the frame, a rebuild and the separator
- * skip read and write. The library keeps them on the instance but out of its
- * types, so `asListFields` is the single cast marking that boundary.
- */
 export interface ListFields<T = unknown> extends NavigableList<T> {
   /** Rows a search-enabled SettingsList filters to; a rebuild writes it too. */
   filteredItems: T[];
@@ -27,7 +22,6 @@ export interface ListFields<T = unknown> extends NavigableList<T> {
   onCancel?: () => void;
 }
 
-/** Read pi-tui's private list fields from the list instance. */
 export function asListFields<T = unknown>(list: Component): ListFields<T> {
   return list as unknown as ListFields<T>;
 }

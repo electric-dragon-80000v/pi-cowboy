@@ -1,7 +1,7 @@
 /**
  * deferred-models.test.ts — the model pickers' deferred harness list.
  *
- * A slow harness no longer holds a screen open: the override and spawn screens
+ * A slow harness does not hold a screen open: the override and spawn screens
  * build from the lists already settled, and the harness's own list is awaited
  * only after a layer has been picked. The cases pin that order on both flows.
  *
