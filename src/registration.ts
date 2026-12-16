@@ -8,6 +8,7 @@ import { renderSubagentResult } from "./agents/result-renderer.js";
 import {
   CowboyAgentsSchema,
   CowboyAgentWorktree,
+  harnessTypeDescription,
   type CowboyAgentParams,
 } from "./agents/schemas/cowboy-agents.schema.js";
 import { getAvailableTypes } from "./templates/agents/agent-types.js";
@@ -29,6 +30,7 @@ import {
 import {
   beginUiFlow,
   getHarnessModelCatalogOrNull,
+  getHarnessRegistry,
   getPiInstance,
   getRuntimeOrNull,
   getStore,
@@ -50,6 +52,7 @@ export const REGISTERED_TOOL_NAMES: readonly string[] = COWBOY_TOOL_NAMES;
  */
 function cowboyAgentsSchemaWithTypes(
   types: readonly string[],
+  harnesses: readonly string[],
 ): typeof CowboyAgentsSchema {
   const params = Type.Object(
     {
@@ -62,8 +65,11 @@ function cowboyAgentsSchemaWithTypes(
         }),
       ),
       model: CowboyAgentsSchema.properties.agents.items.properties.model,
-      harness_type:
-        CowboyAgentsSchema.properties.agents.items.properties.harness_type,
+      harness_type: Type.Optional(
+        Type.Union([Type.String(), Type.Null()], {
+          description: harnessTypeDescription(harnesses),
+        }),
+      ),
       worktree: Type.Optional(CowboyAgentWorktree),
       base_branch:
         CowboyAgentsSchema.properties.agents.items.properties.base_branch,
@@ -90,7 +96,10 @@ const AGENT_TOOL_DESCRIPTION =
 
 /** Re-registers the agent tool once the session's agent types are known. */
 export function registerAgentTool(pi: ExtensionAPI): void {
-  const params = cowboyAgentsSchemaWithTypes(getAvailableTypes());
+  const params = cowboyAgentsSchemaWithTypes(
+    getAvailableTypes(),
+    getHarnessRegistry().ids(),
+  );
 
   const tool = {
     name: COWBOY_TOOLS.agent,
