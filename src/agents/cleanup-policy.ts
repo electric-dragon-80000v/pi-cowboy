@@ -328,8 +328,7 @@ export type RemovablePlan = Extract<
 /**
  * Recovered-path settlement: tear down only when the multiplexer's read cannot show
  * live work (pane gone or non-working); `working` refuses. Unreadable reads
- * never reach here — the caller refuses on a throw. (Refusing anything but
- * gone panes would be a one-line change to the second branch.)
+ * never reach here — the caller refuses on a throw.
  */
 export type RecoveryGate =
   | { kind: "allow"; basis: DiscoveryBasis }
@@ -414,7 +413,6 @@ export function keptReport(
           ? plan.branchName
           : undefined,
     settlement,
-    // A refusal closes nothing, so every pane in the environment remains open.
     panes: plan.panes.map((pane) => ({ kind: "open", paneId: pane.paneId })),
     worktree,
     branch: { kind: "not-applicable" },

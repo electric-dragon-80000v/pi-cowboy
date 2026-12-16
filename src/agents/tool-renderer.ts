@@ -30,9 +30,9 @@ interface RenderedResult {
 }
 
 /**
- * Paints one cowboy result: the severity's mark, then the text. A success reads
- * as it always did — a green mark over plain output; a refusal or a failure
- * tints the whole line, so it cannot be mistaken for a normal result.
+ * Paints one cowboy result: the severity's mark, then the text. A success is a
+ * green mark over plain output; a refusal or a failure tints the whole line, so
+ * it cannot be mistaken for a normal result.
  */
 export function renderCowboyToolResult(
   result: RenderedResult,

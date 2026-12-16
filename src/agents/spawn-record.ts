@@ -48,12 +48,6 @@ export interface SpawnRecord {
 }
 
 /**
- * The spawn's display info as it travels: everything `AgentDisplayInfo` holds
- * except `toolCallId`, which is stamped after registration for the parent
- * transcript's call renderer and belongs to that session's rendering rather
- * than to the agent's state.
- */
-/**
  * One orchestration template as it travels. `cues` is absent on a manual run's
  * record: that run was not asked to report, so the record of it carries no cue
  * wording at all.
@@ -69,6 +63,12 @@ export interface SpawnRecordOrchestration {
   readonly guidance: string;
 }
 
+/**
+ * The spawn's display info as it travels: everything `AgentDisplayInfo` holds
+ * except `toolCallId`, which is stamped after registration for the parent
+ * transcript's call renderer and belongs to that session's rendering rather
+ * than to the agent's state.
+ */
 export interface SpawnRecordDisplay {
   readonly type: string;
   readonly description: string;

@@ -1,21 +1,21 @@
 /**
- * cleanup-shared-worktree.test.ts — regression: several agents in one
- * extension-owned worktree.
+ * cleanup-shared-worktree.test.ts — several agents in one extension-owned
+ * worktree.
  *
- * Reconstructed from pi session 01a1fac4-ebeb-71f2-ba72-080969246a09: agent
- * ee9mce6s owned the checkout, and c3dz7paj, vkq4rec0 and b7q4n9rt were spawned
- * into that same checkout. All four settled in one herdr workspace (w176), each
- * in its own tab and pane. Cleanup of ee9mce6s was refused with `space-in-use`
- * for the three sibling panes, and the checkout could only be removed by hand
- * with `git worktree remove --force`.
+ * One agent owns the checkout and three others pick it. All four share one
+ * herdr workspace (w176), each in its own tab and pane. Cleanup must remove
+ * the checkout once every agent in it has settled, keep it while a live agent
+ * occupies the workspace, and drop a run's record when its pane is gone. A
+ * shared checkout must not turn one run's cleanup into a refusal that leaves
+ * its record behind.
  *
- * The session also recorded two other shapes of the same failure. 1ygvp8dk, a
- * picked co-tenant, was reported "Cleaned up … pane left open … worktree none"
- * while its pane was gone, and its settled spawn stayed in the store, leaving
- * the indicator's 💩. Several owned cleanups reported "NOT removed — herdr did
- * not confirm the worktree removal" after ~30 s, because herdr's `worktree
- * remove --force` was waiting on the agent still in the pane; the extension
- * never closed the settled run's own adopted pane first.
+ * Two failure shapes matter here. A picked co-tenant whose pane is gone must
+ * not be reported "Cleaned up … pane left open … worktree none" while its
+ * settled spawn stays in the store. And herdr's `worktree remove --force` waits
+ * on an agent still in the pane, so cleanup must close the settled run's own
+ * adopted pane before asking for the removal. Cleanups that still hit that
+ * wait report "NOT removed — herdr did not confirm the worktree removal" after
+ * ~30 s.
  *
  * The subject is the production cleanup path: AgentManager → the assets seam →
  * the real herdr host and placement catalog. Only the external planes are
@@ -23,7 +23,7 @@
  *
  *  - `worktree list` reports the checkout open in w176;
  *  - `agent list` reports one record per pane (herdr 0.8.x drops the custom
- *    agent name, which is why the session's refusal named panes, not agents);
+ *    agent name, which is why herdr's refusal names panes, not agents);
  *  - a settled run keeps its process and pane until cleanup, so its record
  *    stays listed;
  *  - `agent list` can outlive the pane: a stale record stays listed while
@@ -33,7 +33,7 @@
  *    workspace when they become empty;
  *  - `worktree remove --workspace … --force` removes the checkout, closes the
  *    workspace's panes, and deletes the directory — but refuses while a live
- *    agent is still in the workspace, the 30 s timeout the session recorded.
+ *    agent is still in the workspace, the 30 s timeout cleanup hits.
  */
 
 import * as fs from "node:fs";
@@ -125,7 +125,7 @@ class FakeHerdrWorld {
   listAgentRecords(): readonly WorldAgent[] {
     // herdr 0.8.x drops the custom `agent start` name from `agent list`; the
     // name is still addressable through `agent get`, which is what spot
-    // numbering probes. The session's refusal named panes for this reason.
+    // numbering probes.
     return [...this.agents.values(), ...this.staleRecords].map(
       ({ name: _name, ...record }) => record,
     );
@@ -207,8 +207,8 @@ class FakeHerdrWorld {
           ...(paneId === undefined ? {} : { root_pane: { pane_id: paneId } }),
         };
       }
-      // The first workspace keeps the session's id so the reconstructed
-      // placement addresses match the recorded state.
+      // The first workspace keeps the scenario's id so the placement
+      // addresses match the recorded state.
       const workspaceId =
         this.workspaces.size === 0
           ? this.firstWorkspaceId
@@ -429,7 +429,7 @@ vi.mock("../src/shell.js", async (importOriginal) => {
   };
 });
 
-/* ── The recorded scenario ─────────────────────────────────────────────── */
+/* ── The scenario ──────────────────────────────────────────────────────── */
 
 const BRANCH = "cow-event-debug-impl-ee9mce6s";
 const OWNER_ID = "ee9mce6s";
@@ -510,7 +510,7 @@ describe("cleanup of several agents in one extension-owned worktree", () => {
   });
 
   /**
-   * The four records the session wrote: one owner, three picked co-tenants.
+   * The scenario's four records: one owner, three picked co-tenants.
    * Their placements are made through the real host over the fake herdr, so the
    * workspace, tabs, panes and `paneCreated` flags are production decisions:
    * the owner's first `worktree open` adopts the root pane (not created), and
@@ -594,20 +594,20 @@ describe("cleanup of several agents in one extension-owned worktree", () => {
     }
   }
 
-  // Pinned with `it.fails`: the recorded refusal is gone (the owner's run tears
-  // down and drops), but the checkout is kept because a gone pane's record still
-  // counts as a tenant. Reconciling a record against its pane is a separate
-  // change; an unexpected pass here is the signal to promote it.
+  // Pinned with `it.fails`: the owner's run tears down and drops, but the
+  // checkout is kept because a gone pane's record still counts as a tenant.
+  // Reconciling a record against its pane is a separate change; an unexpected
+  // pass here is the signal to promote it.
   it.fails(
     "removes the shared checkout once every agent in it has settled",
     async () => {
       await registerRecordedAgents({ staleIds: [P3_ID, P4_ID, P5_ID] });
 
-      // The recorded failure: cleanup of the owner was refused with
-      // `space-in-use` for w176:p2, w176:p3 and w176:p4. The panes were gone;
-      // herdr's registry still listed their records, and cleanup counted records
-      // instead of asking each pane. Reconciliation must treat a gone record as
-      // an absent run, not an eternal blocker.
+      // The panes for w176:p2, w176:p3 and w176:p4 are gone, but herdr's
+      // registry still lists their records. Current cleanup counts records
+      // instead of asking each pane and refuses the owner with `space-in-use`;
+      // reconciliation must treat a gone record as an absent run, not an
+      // eternal blocker.
       expect(world().agentPaneIds()).toEqual(["w176:p1"]);
       expect(world().staleRecordPaneIds()).toEqual([
         "w176:p2",
@@ -644,13 +644,12 @@ describe("cleanup of several agents in one extension-owned worktree", () => {
   );
 
   it("drops a picked run's record instead of reporting it cleaned up with its pane still open", async () => {
-    // The user-visible failure: 1ygvp8dk picked the extension-owned
-    // cow-cache-parity-pegx0zyd checkout and was the only agent placed in its
-    // workspace (w171), so its placement was the adopted root pane
-    // (paneCreated false). Its pane is gone, but the spawn record and herdr's
-    // registry record remain. Cleanup reported "Cleaned up … pane left open …
-    // worktree none", yet the spawn stayed tracked and the indicator kept its
-    // 💩.
+    // A picked run whose pane is already gone must still be torn down
+    // completely. This run was the only agent placed in its workspace (w171),
+    // so its placement was the adopted root pane (paneCreated false). Its pane
+    // is gone, but the spawn record and herdr's registry record remain; cleanup
+    // must not report "Cleaned up … pane left open … worktree none" while the
+    // spawn stays tracked.
     const pickedBranch = "cow-cache-parity-pegx0zyd";
     const pickedCheckout = path.join(root, pickedBranch);
     fs.mkdirSync(pickedCheckout, { recursive: true });
@@ -753,11 +752,11 @@ describe("cleanup of several agents in one extension-owned worktree", () => {
   it("drains the same state when the co-tenants are cleaned before the owner (control)", async () => {
     await registerRecordedAgents({});
 
-    // The workaround the session ended with, done through the tool instead of
+    // Cleaning the co-tenants first works through the tool instead of
     // `git worktree remove --force`: each picked co-tenant closes its own pane
-    // and drops, leaving the owner alone in the workspace. This path passes
-    // today, which is what makes the owner-first refusal the regression rather
-    // than a broken removal plane.
+    // and drops, leaving the owner alone in the workspace. This path passes,
+    // which is what makes the owner-first refusal the regression rather than a
+    // broken removal plane.
     const siblingIds = [P3_ID, P4_ID, P5_ID];
     const siblingReports: CleanupReport[] = [];
     for (const id of siblingIds) {

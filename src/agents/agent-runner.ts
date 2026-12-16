@@ -65,7 +65,6 @@ import {
 import type { AgentConfig, SubagentType } from "./types.js";
 import { ensureResultDir, writeResultFile } from "./result-file-permissions.js";
 
-// Re-exported for consumers importing it from this module.
 export { buildWorktreeBranchSection };
 
 // ── Launch plan ─────────────────────────────────────────────────────
