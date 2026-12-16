@@ -168,8 +168,7 @@ export function findCodexSession(
   for (const file of rolloutFiles(sessionsRoot)) {
     const meta = readSessionMeta(file);
     if (meta === undefined) continue;
-    // A subagent rollout carries its parent's cwd, so it is dropped before the
-    // comparison rather than after it.
+    // A subagent rollout carries its parent's cwd.
     if (meta.subagent) continue;
     if (!samePath(meta.cwd, request.cwd, canonicalCwd)) continue;
 

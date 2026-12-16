@@ -115,8 +115,7 @@ export interface PaneLauncherSpec {
   readonly script: string;
   /**
    * Signature carried by the wrapper, so a reader of the staged file can tell
-   * which launcher staged it. A comment, because the file is read as a file —
-   * nothing about a comment survives in a shell the way `:` did in a function.
+   * which launcher staged it. A comment, because the file is read as a file.
    */
   readonly signature: string;
   /** Token the wrapper prints for the probe flag once it runs. */
