@@ -218,9 +218,7 @@ export class ProcessSupervisorEngine implements ProcessSupervisor {
    * The run's single loop polls it, so a host round trip slower than the
    * interval cannot stack observations.
    *
-   * An adopted run's existing report is news like any other, and is not treated as
-   * already delivered: a record survives as `running` only when no settlement —
-   * which is what delivers a report — ever happened for it (see `adopt`).
+   * An adopted run's existing report is news like any other (see `adopt`).
    */
   watch(): Promise<SubagentExitOutcome> {
     const queued = this.pending.shift();
@@ -388,7 +386,7 @@ export class ProcessSupervisorEngine implements ProcessSupervisor {
     this.wakeLoop = null;
   }
 
-  /** One poll: read the run's report, then settle the run or announce a follow-up. */
+  /** One poll: read the run's report, then hold it, settle it, or ignore a repeat. */
   private async pollOnce(): Promise<void> {
     const report = await this.readDeliverable();
     // No report yet: keep polling. No watchdog, turn limit, liveness probe, or
@@ -438,7 +436,6 @@ export class ProcessSupervisorEngine implements ProcessSupervisor {
   }
 }
 
-/** Whether two reads are the same report: same words, same write. */
 function sameReport(a: DeliverableReport, b: DeliverableReport): boolean {
   return a.content === b.content && a.mtime === b.mtime;
 }

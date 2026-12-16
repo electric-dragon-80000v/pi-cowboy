@@ -83,7 +83,7 @@ function loadAllSkills(cwd: string): Skill[] {
   return result;
 }
 
-/** Walk cwd → git root, loading each `.agents/skills` dir. Root .md files are filtered: the exported API has no "agents" mode. */
+/** Walk cwd → git root, loading each `.agents/skills` dir. */
 function loadAncestorAgentsSkills(
   resolvedCwd: string,
   loadSkillsFromDir: LoadSkillsFromDir,

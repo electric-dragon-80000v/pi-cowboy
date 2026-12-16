@@ -82,11 +82,10 @@ export interface TaskRegistryDeps {
   listAgents(): AgentSpawn[];
   /** Create the agent spawn and return its id. */
   spawn(type: SubagentType, prompt: string, options: SpawnOptions): string;
-  /** Look up a spawn by id. */
   getSpawn(agentId: string): AgentSpawn | undefined;
   /** Live attempts the multiplexer reports for a task slug. */
   findTaskAttempts(taskSlug: string): Promise<LiveAttempt[]>;
-  /** 1-based FIFO position of a queued spawn, or 0 when it is not queued. */
+  /** 1-based FIFO position of a queued spawn, or null when it is not queued. */
   queuePosition(agentId: string): number | null;
 }
 

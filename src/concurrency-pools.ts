@@ -155,9 +155,7 @@ interface QueuedSpawn {
   identity: PoolIdentity;
   /**
    * Start the queued spawn now that every applicable pool has room. False means
-   * the session is gone or is no longer queued, so the entry is dropped. A
-   * function-typed property: `admitSpawn` stores the caller's callback as a
-   * bare value.
+   * the session is gone or is no longer queued, so the entry is dropped.
    */
   start: (reservation: PoolReservation) => boolean;
 }
