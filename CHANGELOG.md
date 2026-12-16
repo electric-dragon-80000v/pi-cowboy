@@ -1,3 +1,11 @@
+## [0.54.2](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.54.1...v0.54.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **herdr-app:** send the focus report with the message so Enter submits ([ad9a70a](https://github.com/electric-dragon-80000v/pi-cowboy/commit/ad9a70a92a00abe2f8c8e2e33cfa95710619c13a))
+* simplify default harness setting description ([52b00b0](https://github.com/electric-dragon-80000v/pi-cowboy/commit/52b00b06f9678c3707fc04a4978a5052332e959d))
+
 ## [0.54.1](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.54.0...v0.54.1) (2026-12-16)
 
 
