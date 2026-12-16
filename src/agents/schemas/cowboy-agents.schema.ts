@@ -26,7 +26,13 @@ const TASK_NAME_DESCRIPTION =
 const MODEL_DESCRIPTION =
   'Optional model for THIS agent as "provider/model-id". Omit it, or pass null, to leave it unset and use the configured default for this session and agent type — the usual case, and never a value to guess at. Pass it when the user asked for a specific model for this task. When a previous attempt failed with a provider/model error, pass a different model here and instruct the agent in plain text to continue where the failed attempt left off. A model that is not in this session\'s registry fails the call before anything is spawned.';
 
-const HARNESS_TYPE_DESCRIPTION = `Optional harness that launches THIS agent, overriding the agent template's harness_type and the configured default harness. Available: the built-in harnesses (${HARNESS_IDS.join(", ")}) and any harness a plugin registered in this session. Omit it, or pass null, to leave it unset and use the agent template's harness_type, then the configured default — never pass a harness the user did not ask for. A harness this session did not register, or this machine cannot launch, fails the call before anything is spawned — unlike the configured default, an explicit request never falls back to pi.`;
+/**
+ * The `harness_type` description for the harnesses registered in one session:
+ * the built-ins plus any harness a plugin registered.
+ */
+export function harnessTypeDescription(harnesses: readonly string[]): string {
+  return `Optional harness that launches THIS agent, overriding the agent template's harness_type and the configured default harness. Available: ${harnesses.join(", ")} — the built-in harnesses and any harness a plugin registered in this session. Omit it, or pass null, to leave it unset and use the agent template's harness_type, then the configured default — never pass a harness the user did not ask for. A harness this session did not register, or this machine cannot launch, fails the call before anything is spawned — unlike the configured default, an explicit request never falls back to pi.`;
+}
 
 const BASE_BRANCH_DESCRIPTION =
   "Optional branch THIS agent's new worktree starts from, as a local branch name. Omit it, or pass null, to start from the main checkout's current branch. Unless the context or user instruction warrants it, it should not be specified. It applies only to a new worktree, so a call that passes \"inherit\" or an existing path must omit it.";
@@ -75,7 +81,7 @@ const CowboyAgentParamsSchema = Type.Object(
     ),
     harness_type: Type.Optional(
       Type.Union([Type.String(), Type.Null()], {
-        description: HARNESS_TYPE_DESCRIPTION,
+        description: harnessTypeDescription(HARNESS_IDS),
       }),
     ),
     worktree: Type.Optional(CowboyAgentWorktree),

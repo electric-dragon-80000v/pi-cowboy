@@ -16,6 +16,8 @@ import { isRecord } from "../src/predicates.js";
 import { registerAgentTool, registerTools } from "../src/registration.js";
 import { registerAgents } from "../src/templates/agents/agent-types.js";
 import type { AgentConfig } from "../src/agents/types.js";
+import type { PluginHarness } from "../src/agents/harness.js";
+import { getHarnessRegistry } from "../src/shell.js";
 
 interface CapturedTool {
   name: string;
@@ -206,6 +208,33 @@ describe("cowboy_agent registration", () => {
     expect(description).toContain("a plugin registered in this session");
     expect(description).toContain("cannot launch");
     expect(description).toContain("never falls back");
+  });
+
+  it("lists a harness a plugin registered in the `harness_type` description", () => {
+    const registry = getHarnessRegistry();
+    const harness: PluginHarness = {
+      id: "plugin-harness",
+      displayName: "Plugin",
+      agentMultiplexerKind: "plugin",
+      availability: () => ({ status: "available" }),
+      prepare: async () => {},
+      buildArgs: () => [],
+      teardown: async () => {},
+      listModels: async () => ({ kind: "listed", entries: [] }),
+      stop: async () => {},
+      steer: async () => ({ kind: "submitted" }),
+    };
+    expect(registry.register(harness)).toBe(true);
+    try {
+      const description =
+        stringMember(itemProperties(captureAgentTool())?.harness_type)
+          ?.description ?? "";
+      expect(description).toContain(
+        "Available: pi, pig, pi-bolt, opencode, codex, claude, plugin-harness — the built-in harnesses and any harness a plugin registered in this session.",
+      );
+    } finally {
+      registry.unregister("plugin-harness");
+    }
   });
 
   it("documents the per-item `prompt` param as the task itself, committing only what needs changes", () => {
