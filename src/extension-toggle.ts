@@ -19,7 +19,6 @@ function isActiveIndicatorShown(): boolean {
   return isExtensionEnabled() && getStore().agent.showActiveIndicator;
 }
 
-/** Draw 🤠 while the marker is wanted, and take it down when it is not. */
 export function syncExtensionIndicator(ui: ExtensionUIContext): void {
   if (isActiveIndicatorShown()) showExtensionIndicator(ui);
   else hideExtensionIndicator();

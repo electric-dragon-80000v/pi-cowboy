@@ -1,4 +1,4 @@
-/** pi-settings.ts — pi's `defaultThinkingLevel` setting. `agentDir` is injectable for tests. */
+/** pi-settings.ts — pi's `defaultThinkingLevel` setting. */
 import { getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { ThinkingLevel } from "./types.js";
 

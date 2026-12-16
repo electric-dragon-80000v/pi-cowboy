@@ -215,8 +215,6 @@ export function setupEventListeners(pi: ExtensionAPI): void {
       // shutdown runs after the terminal UI has stopped, and PiG answers an
       // overlay hide only from that UI, so asking there would block forever: the
       // handles are dropped, and the dying screen takes them with it.
-      // A screen still open at shutdown never closes, so its hold on the ui is
-      // dropped here rather than waited for.
       getIndicatorMount().clearSuspension();
       hideExtensionIndicator(event.reason === "quit" ? "discard" : "hide");
       // Then the plugins, while the session's runtime is still recorded so a

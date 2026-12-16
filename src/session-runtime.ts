@@ -92,7 +92,6 @@ export async function startSessionRuntime(
     store.harnessConfigLayers(),
     (id, issue) => store.reportHarnessConfigIssue(id, issue),
   );
-  // Report configured harness IDs that do not match any registered harness.
   reportUnregisteredConfig(ctx, registries);
   // The multiplexers that detect this process, plugin ones included; a session
   // runs only inside one of them.
