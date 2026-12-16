@@ -265,7 +265,7 @@ describe("Spawn wizard — options screen", () => {
       { label: "Description", value: "" },
     ]);
     expect(session.text()).not.toContain("Worktree");
-    // The prompt is asked after Spawn, so it is no longer a row here.
+    // The prompt is asked after Spawn, so it is not a row here.
     expect(session.rows().map((row) => row.label)).not.toContain("Prompt");
   });
 

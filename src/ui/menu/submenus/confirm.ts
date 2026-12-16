@@ -1,4 +1,4 @@
-/** confirm-submenu.ts — yes/no confirm dialogs for destructive menu actions. */
+/** confirm.ts — yes/no confirm dialogs for destructive menu actions. */
 
 import {
   matchesKey,

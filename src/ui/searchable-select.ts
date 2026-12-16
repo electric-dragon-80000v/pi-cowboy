@@ -31,7 +31,6 @@ interface SelectDialogCallbacks {
 
 const MAX_VISIBLE = 10;
 
-/** Searchable selection dialog. Rendering mirrors pi's ModelSelectorComponent. */
 export class SearchableSelectDialog extends Container implements Focusable {
   private searchInput: Input;
   private listContainer: Container;

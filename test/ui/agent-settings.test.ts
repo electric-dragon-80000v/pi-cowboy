@@ -2,7 +2,7 @@
  * Characterization suite for the Agent settings menu: row order/values, store writes + layers,
  * and notification wording — driven only through the Component interface.
  *
- * The relocated spawn-defaults rows live in menus.test.ts; this suite pins their absence here.
+ * The spawn-defaults rows live in menus.test.ts; this suite pins their absence here.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
