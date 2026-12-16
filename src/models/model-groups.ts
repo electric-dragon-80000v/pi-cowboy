@@ -112,7 +112,6 @@ export function buildModelGroups(input: ModelGroupsInput): ModelGroups {
     )
       continue;
 
-    // Tag = the winning layer.
     const tag =
       source === "session-per-type" || source === "session-default"
         ? "[session]"

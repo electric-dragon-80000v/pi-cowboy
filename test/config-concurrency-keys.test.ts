@@ -2,7 +2,7 @@
  * config-concurrency-keys.test.ts — harness-qualified concurrency keys end to
  * end through the config layer: per-entry validation (a bad qualifier drops
  * only its own entry), the layer merge, and the store's per-layer getters and
- * mutate API for the new `harnesses` level.
+ * mutate API for the `harnesses` level.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";

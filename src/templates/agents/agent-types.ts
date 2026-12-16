@@ -184,12 +184,6 @@ export async function discoverNewAgents(
 }
 
 /**
- * Result of resolving a type name against the registry.
- *
- * - resolved: exact match, or one case-insensitive match (key is canonical).
- * - ambiguous: several names differ only by case; never a silent pick.
- * - not-found: nothing matches, even after case folding.
- *
  * Only registered names resolve (displayName is display-only). Hidden agents
  * still resolve by name.
  */
