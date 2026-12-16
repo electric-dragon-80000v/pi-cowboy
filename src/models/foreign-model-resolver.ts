@@ -93,15 +93,10 @@ export async function resolveForeignModel(
   request: ModelRequest | undefined,
   deps: ForeignModelResolverDeps,
 ): Promise<SpawnModelResolution> {
-  // A foreign launch inherits nothing. The parent's key is pi's; letting it
-  // ride here would run a model on a harness whose catalog does not define it,
-  // and nobody asked for that model on this launch. The level is the spawn's
-  // own and rides without a model: the harness's default model runs at it.
+  // The level is the spawn's own and rides without a model: the harness's
+  // default model runs at it.
   if (!request) return withoutModel(deps.thinking);
 
-  // No credential probe runs here: `getProviderAuthStatus` is pi's own
-  // registry, and no answer it gives says anything about another harness's
-  // credential state.
   const list = await harnessModels(deps);
   const entry = list.find((candidate) => candidate.key === request.key);
   const notices: string[] = [];

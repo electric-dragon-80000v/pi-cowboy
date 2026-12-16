@@ -990,7 +990,6 @@ export class ConfigStore {
     this.applyConcurrency();
   }
 
-  /** Re-syncs whatever deps are present. */
   setDeps(deps: ConfigStoreDeps): void {
     if (deps.manager !== undefined) this.manager = deps.manager;
     this.applyConcurrency();

@@ -334,7 +334,6 @@ function cleanHarnessEnv(
   return Object.keys(env).length > 0 ? env : undefined;
 }
 
-/** An agent key outside the table is a per-type model key. */
 function cleanAgentEntries(
   agent: Record<string, unknown>,
   filePath: string,

@@ -250,9 +250,6 @@ export function resolveModelSource(options: ResolveModelOptions): {
   } = options;
 
   // Models are always strings; the index signature also admits the scalar keys.
-  // A model pinned for this agent type (session, config, or template) beats
-  // any generic default; the generic defaults are consulted only when the
-  // type itself has no model anywhere.
   // A plugin harness has no built-in family, so its step-3 model is never read
   // from another family's — an unset entry, not a cross-read.
   const templateModel =
