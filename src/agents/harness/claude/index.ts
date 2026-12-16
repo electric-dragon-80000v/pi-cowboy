@@ -13,9 +13,8 @@
  * `teardown` removes the staged tree.
  *
  * `listModels` is a curated constant: claude has no CLI enumeration, and a
- * wrong list is worse than a short one, so it names only the aliases a real
- * run was seen to answer (`haiku`, `sonnet`, `opus`) and nothing it was seen
- * to refuse.
+ * wrong list is worse than a short one, so it names only aliases verified on
+ * the real CLI (`CLAUDE_MODELS`) and nothing it was seen to refuse.
  *
  * The strict `[harness.claude]` table carries `model`, `thinking`, and the tool
  * pair, all in claude's own vocabulary: the tool names ride `--tools` /

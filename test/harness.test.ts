@@ -48,7 +48,7 @@ import {
 import { probed, unprobed } from "../src/availability.js";
 import type { PaneControl } from "../src/agents/agent-host.js";
 
-/** The vocabulary one session builds; read here through the names the registry module used to export. */
+/** One session's harness vocabulary, with its methods bound to local names for these tests. */
 const harnesses = createHarnessRegistry();
 const harnessFor = harnesses.require.bind(harnesses);
 const resolveHarness = harnesses.resolve.bind(harnesses);

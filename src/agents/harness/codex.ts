@@ -144,11 +144,6 @@ function codexModelFlag(modelKey: string | null): string | null {
   return slug === "" ? modelKey : slug;
 }
 
-/**
- * The catalogue this harness offers when the CLI cannot answer: the bundled
- * models as the real command was verified to report them here. A fallback,
- * never a second source of truth — the CLI's own answer always replaces it.
- */
 /** One bundled model, with the reasoning efforts codex accepts for it. */
 function bundledModel(
   slug: string,
@@ -162,6 +157,11 @@ function bundledModel(
   };
 }
 
+/**
+ * The catalogue this harness offers when the CLI cannot answer: the bundled
+ * models as the real command was verified to report them here. A fallback,
+ * never a second source of truth — the CLI's own answer always replaces it.
+ */
 const CODEX_FALLBACK_MODELS: readonly ModelEntry[] = [
   bundledModel("gpt-6-astra", "GPT-6-Astra", [
     "low",

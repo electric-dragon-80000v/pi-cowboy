@@ -403,11 +403,6 @@ export interface HarnessRegistry {
 }
 
 /**
- * The harness vocabulary one session runs with. The built-in entries are built
- * here, so each registry owns its own wrappers — a stale registry cannot answer
- * with an entry another session replaced.
- */
-/**
  * Where a chain of derivations ends: the entry it reaches, the id nothing
  * registered, or the id a cycle returns to. The last two are what a variant
  * reports as unavailable instead of following.
@@ -417,6 +412,11 @@ type BaseChain =
   | { readonly kind: "missing"; readonly id: AnyHarnessId }
   | { readonly kind: "cycle"; readonly id: AnyHarnessId };
 
+/**
+ * The harness vocabulary one session runs with. The built-in entries are built
+ * here, so each registry owns its own wrappers — a stale registry cannot answer
+ * with an entry another session replaced.
+ */
 export function createHarnessRegistry(): HarnessRegistry {
   const registered = new Map<string, RegisteredHarness>(
     HARNESS_IDS.map((id): [string, RegisteredHarness] => [id, wrapBuiltin(id)]),
