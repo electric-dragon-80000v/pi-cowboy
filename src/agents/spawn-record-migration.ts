@@ -66,7 +66,7 @@ export const VERSION_MIGRATIONS: readonly VersionMigration[] = [
  * Bring one untrusted journal entry up to `CURRENT_RECORD_VERSION`.
  *
  * The entry's own `v` says where the climb starts; every step from there to the
- * current version runs in turn, so a v1 entry climbs through v2 and v3 before it
+ * current version runs in turn, so a v1 entry climbs to v2 before it
  * is returned. An entry already at the current version, a newer one, one with an
  * unreadable envelope, and one whose climb has a step missing are all returned
  * as they arrived.

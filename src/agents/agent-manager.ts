@@ -430,12 +430,6 @@ export class AgentManager {
     return this.assets().locate(id, this.getSpawn(id));
   }
 
-  /**
-   * Retained spawns this session owns, in the given phases (default: all),
-   * newest start first. Pass ACTIVE_AGENT_PHASES for in-flight work,
-   * ALL_AGENT_PHASES for status. Another plane's records are held but never
-   * listed here — nothing this session runs acts on them.
-   */
   /** The runs that have a process, with the start time a watcher dates them by. */
   liveAgents(): LiveAgentSpawn[] {
     return this.listAgents(LIVE_AGENT_PHASES).filter(isLiveSpawn);
@@ -457,6 +451,12 @@ export class AgentManager {
     );
   }
 
+  /**
+   * Retained spawns this session owns, in the given phases (default: all),
+   * newest start first. Pass ACTIVE_AGENT_PHASES for in-flight work,
+   * ALL_AGENT_PHASES for status. Another plane's records are held but never
+   * listed here — nothing this session runs acts on them.
+   */
   listAgents(phases: readonly AgentPhase[] = ALL_AGENT_PHASES): AgentSpawn[] {
     return getAgentSpawns()
       .list(phases)

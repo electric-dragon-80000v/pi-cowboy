@@ -257,7 +257,7 @@ function paneOf(
  * The live placement for a tracked run: the record herdr reports in that run's
  * checkout, or memory's address when the registry has nothing to say. A restart
  * or a re-adopt mints new ids, so the live record wins — but only when it is the
- * only one there, since a checkout can now host several agents and memory's
+ * only one there, since a checkout can host several agents and memory's
  * address is the one run this cleanup is about.
  */
 function livePaneFor(
@@ -473,7 +473,7 @@ export function createAgentAssets(deps: AgentAssetsDeps): AgentAssets {
     }
     const found = candidates[0]!;
     // Nobody recorded a pane for this run, so the checkout and the workspace are
-    // the only links to it — and either can now answer with a sibling agent's
+    // the only links to it — and either can answer with a sibling agent's
     // placement. A pane is adopted from here only when one alone answers; an
     // ambiguous one is left null, which leaves any pane standing rather than
     // closing the wrong one.

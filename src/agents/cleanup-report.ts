@@ -91,7 +91,7 @@ function paneSummary(pane: PaneOutcome): string {
   }
 }
 
-/** Summary phrase for all panes: a single pane reads as it always did; multiple panes are counted by outcome. */
+/** Summary phrase for all panes: one pane is named by its outcome; several are counted by outcome. */
 function panesSummary(panes: readonly PaneOutcome[]): string {
   if (panes.length === 0) return "no pane";
   if (panes.length === 1) return paneSummary(panes[0]!);

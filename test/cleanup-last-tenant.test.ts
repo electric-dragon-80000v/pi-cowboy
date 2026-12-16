@@ -1,11 +1,10 @@
 /**
- * cleanup-last-tenant.test.ts — regression: the last agent out of a worktree
- * must take the checkout with it.
+ * cleanup-last-tenant.test.ts — the last agent out of a worktree must take
+ * the checkout with it.
  *
- * Cleanup used to remove a checkout through the herdr workspace that hosts it.
- * It now closes a settled run's own pane before asking herdr to remove that
- * workspace, and herdr destroys a workspace the moment its last pane closes.
- * The removal therefore addresses a workspace that no longer exists:
+ * Cleanup must not close a settled run's own pane before asking herdr to
+ * remove its workspace: herdr destroys a workspace the moment its last pane
+ * closes, so the removal would address a workspace that no longer exists.
  * `herdr worktree remove --workspace <id>` answers `workspace_not_found`, the
  * extension reports `removal-failed`, and the checkout stays on disk with its
  * spawn record still tracked — after every agent in it has been cleaned up.

@@ -2,7 +2,7 @@
  * agent-phases.test.ts — the one lifecycle-phase lattice.
  * The phase lists are derived from a single table in types.ts, so a phase
  * added there has to be listed deliberately here: this pins the split and the
- * predicates that read it, which every active/ended caller now filters with.
+ * predicates that read it, which every active/ended caller filters with.
  */
 
 import { describe, expect, it } from "vitest";
