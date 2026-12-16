@@ -1,3 +1,10 @@
+## [0.54.1](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.54.0...v0.54.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **agents:** stall continued turns after settlement ([4f7cb7a](https://github.com/electric-dragon-80000v/pi-cowboy/commit/4f7cb7a3da2ef809631e3c8f2f8736d9dd45500f))
+
 # [0.54.0](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.53.2...v0.54.0) (2026-12-15)
 
 
