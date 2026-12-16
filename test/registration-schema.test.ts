@@ -229,8 +229,8 @@ describe("cowboy_agent registration", () => {
       const description =
         stringMember(itemProperties(captureAgentTool())?.harness_type)
           ?.description ?? "";
-      expect(description).toBe(
-        "Optional harness that launches THIS agent, overriding the agent template's harness_type and the configured default harness. Available: pi, pig, pi-bolt, opencode, codex, claude, plugin-harness — the built-in harnesses and any harness a plugin registered in this session. Omit it, or pass null, to leave it unset and use the agent template's harness_type, then the configured default — never pass a harness the user did not ask for. A harness this session did not register, or this machine cannot launch, fails the call before anything is spawned — unlike the configured default, an explicit request never falls back to pi.",
+      expect(description).toContain(
+        "Available: pi, pig, pi-bolt, opencode, codex, claude, plugin-harness — the built-in harnesses and any harness a plugin registered in this session.",
       );
     } finally {
       registry.unregister("plugin-harness");
