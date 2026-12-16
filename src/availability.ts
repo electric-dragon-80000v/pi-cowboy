@@ -18,14 +18,12 @@ export type Availability<Id extends string> =
   | { readonly status: "unknown" }
   | { readonly status: "known"; readonly available: ReadonlySet<Id> };
 
-/** A probe that has answered: these are the values the machine can use. */
 export function probed<Id extends string>(
   available: Iterable<Id>,
 ): Availability<Id> {
   return { status: "known", available: new Set(available) };
 }
 
-/** A probe that has not answered yet. */
 export function unprobed<Id extends string>(): Availability<Id> {
   return { status: "unknown" };
 }

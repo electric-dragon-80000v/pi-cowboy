@@ -292,7 +292,6 @@ export type AgentLifecycleState =
     } & AgentTerminalFacts &
       AgentNeverStartedOutcome);
 
-/** One lifecycle phase. */
 export type AgentPhase = AgentLifecycleState["phase"];
 
 /**
@@ -344,7 +343,6 @@ export function isEndedPhase(phase: AgentPhase): phase is EndedPhase {
   return IS_PHASE_TERMINAL[phase];
 }
 
-/** Whether the run is still in flight. */
 export function isActivePhase(phase: AgentPhase): phase is ActivePhase {
   return !IS_PHASE_TERMINAL[phase];
 }
@@ -356,7 +354,6 @@ export function isActivePhase(phase: AgentPhase): phase is ActivePhase {
  */
 export type LivePhase = Exclude<ActivePhase, "queued">;
 
-/** The live phases, in declaration order. */
 export const LIVE_AGENT_PHASES: readonly LivePhase[] =
   ACTIVE_AGENT_PHASES.filter((phase): phase is LivePhase => phase !== "queued");
 
@@ -373,7 +370,6 @@ export type LiveAgentSpawn = AgentSpawn & {
   readonly lifecycle: Extract<AgentLifecycleState, { phase: LivePhase }>;
 };
 
-/** Whether the spawn's run is live rather than queued or ended. */
 export function isLiveSpawn(spawn: AgentSpawn): spawn is LiveAgentSpawn {
   return isLivePhase(spawn.lifecycle.phase);
 }

@@ -210,7 +210,6 @@ export function getMenuSession(ctx: object): MenuSession | null {
   return shell.menus.get(ctx) ?? null;
 }
 
-/** Bind, or unbind, the menu a command context is showing. */
 export function setMenuSession(ctx: object, session: MenuSession | null): void {
   if (session === null) shell.menus.delete(ctx);
   else shell.menus.set(ctx, session);

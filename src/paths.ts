@@ -68,7 +68,6 @@ export function subagentResultDirFor(agentId: string): string {
   return path.join(subagentResultDir(), agentId);
 }
 
-/** Canonical result.md for a subagent id. */
 export function subagentResultFileFor(agentId: string): string {
   return path.join(subagentResultDirFor(agentId), "result.md");
 }
@@ -83,7 +82,6 @@ const SUBAGENT_SYSTEM_FILE_NAME = "system.md";
 /** The pane's `@<file>` initial message; holds the task text and nothing else. */
 const SUBAGENT_TASK_FILE_NAME = "prompt.md";
 
-/** pi reads a file from `--system-prompt` when the value names an existing path. */
 export function subagentSystemFileFor(agentId: string): string {
   return path.join(subagentResultDirFor(agentId), SUBAGENT_SYSTEM_FILE_NAME);
 }
@@ -95,7 +93,6 @@ export function subagentSystemFileFor(agentId: string): string {
  */
 const SUBAGENT_ENV_FILE_NAME = "env.sh";
 
-/** Canonical env file for a subagent ID. */
 export function subagentEnvFileFor(agentId: string): string {
   return path.join(subagentResultDirFor(agentId), SUBAGENT_ENV_FILE_NAME);
 }
@@ -114,15 +111,10 @@ const SUBAGENT_LAUNCHER_FILE_NAME = "launcher.sh";
  */
 const SUBAGENT_LAUNCHER_BIN_DIR_NAME = "bin";
 
-/** Canonical launcher file for a subagent ID. */
 export function subagentLauncherFileFor(agentId: string): string {
   return path.join(subagentResultDirFor(agentId), SUBAGENT_LAUNCHER_FILE_NAME);
 }
 
-/**
- * The directory a launch's executable wrappers are staged in. The pane's
- * `PATH` is pointed here so a shadowed command resolves to the wrapper.
- */
 export function subagentLauncherBinDirFor(agentId: string): string {
   return path.join(
     subagentResultDirFor(agentId),
@@ -130,7 +122,6 @@ export function subagentLauncherBinDirFor(agentId: string): string {
   );
 }
 
-/** Canonical task file for a subagent ID — the `@<file>` initial message. */
 export function subagentTaskFileFor(agentId: string): string {
   return path.join(subagentResultDirFor(agentId), SUBAGENT_TASK_FILE_NAME);
 }

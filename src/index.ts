@@ -21,7 +21,6 @@ import {
 } from "./registration.js";
 import { setupEventListeners } from "./events.js";
 
-/** The one reason the extension is unavailable when the session is not inside a git repository. */
 const NOT_INSIDE_GIT_REPOSITORY =
   "pi-cowboy needs a git repository: this directory is not inside one, so pi-cowboy stays inactive";
 

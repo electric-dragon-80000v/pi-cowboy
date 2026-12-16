@@ -1,5 +1,5 @@
 /**
- * hc-host.ts — AgentHost + AgentView + PaneControl over herdr-core (`hc`).
+ * herdr-app-host.ts — AgentHost + AgentView + PaneControl over herdr-core (`hc`).
  *
  * herdr-core runs terminals; Herdr Desktop's window arranges them in spaces.
  * A space belongs to a folder — a checkout, its tabs, the terminals in them —
@@ -85,7 +85,6 @@ const TAB_LABEL = "herdr.tab";
  */
 const PLACEMENT_MARKER = "🐄";
 
-/** A placement's title for the tab bar: the marker, then the title. */
 function markedTitle(title: string): string {
   return title === "" ? PLACEMENT_MARKER : `${PLACEMENT_MARKER} ${title}`;
 }
@@ -193,7 +192,6 @@ function quoteWord(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-/** Whether a terminal is the one this runtime started for `ref`. */
 function owns(terminal: HcTerminal, ref: AgentHostRef): boolean {
   return (
     terminal.labels[OWNER_LABEL] === OWNER_VALUE &&
