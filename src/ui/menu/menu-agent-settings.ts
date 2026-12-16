@@ -9,11 +9,7 @@ import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Input, type SettingItem } from "@earendil-works/pi-tui";
 import type { Theme } from "../types.js";
 import { defaultWorktreeRoot } from "../../paths.js";
-import {
-  HARNESS_IDS,
-  parseHarnessId,
-  type AnyHarnessId,
-} from "../../agents/harness.js";
+import { HARNESS_IDS, type AnyHarnessId } from "../../agents/harness.js";
 import {
   isAvailable,
   selectable,
@@ -63,22 +59,13 @@ function watchdogPollingPeriodText(period: WatchdogPollingPeriod): string {
  * named as missing rather than silently absent from the values.
  */
 function harnessDescription(availability: Availability<AnyHarnessId>): string {
-  const base =
-    "Harness that launches agents whose template omits harness_type. pi = the real pi binary; pig and pi-bolt = pi-compatible binaries launched through a shell function in the agent's own pane; opencode and codex = binaries of their own launched as their interactive UIs in the agent's own pane.";
+  const base = "Default harness to use for agents";
   const missing = HARNESS_IDS.filter(
     (id) => id !== "pi" && !isAvailable(id, availability),
   );
   const withMissing =
     missing.length === 0 ? base : `${base} Not on PATH: ${missing.join(", ")}.`;
-  const harnesses = getHarnessRegistry();
-  // A plugin's harness is as launchable a default as a built-in's; name the ones
-  // this machine registered so the row lists everything the value can carry.
-  const plugins = offerableHarnesses().filter(
-    (id) => parseHarnessId(id) === undefined,
-  );
-  return plugins.length === 0
-    ? withMissing
-    : `${withMissing} Plugin harnesses: ${plugins.map((id) => harnesses.displayName(id)).join(", ")}.`;
+  return withMissing;
 }
 
 /** The harnesses the row offers: registered and launchable here. */
