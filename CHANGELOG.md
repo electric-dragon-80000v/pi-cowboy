@@ -1,3 +1,14 @@
+## [0.54.4](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.54.3...v0.54.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **prompt:** make the single result write the default contract ([d4503d8](https://github.com/electric-dragon-80000v/pi-cowboy/commit/d4503d82740e64aabebaca405c6e30eb1a14c4e9))
+* **prompt:** separate the result file path from the default sentence ([30ffc78](https://github.com/electric-dragon-80000v/pi-cowboy/commit/30ffc7838088e02aee6f4ab9c184d60442807756))
+* **prompt:** simplify the default report instruction ([3f87175](https://github.com/electric-dragon-80000v/pi-cowboy/commit/3f87175ac59f6cbc47ffd3aef410d47499e5fe8f))
+* **prompt:** soften the default report instruction ([a9b3ab1](https://github.com/electric-dragon-80000v/pi-cowboy/commit/a9b3ab1a0b9c2f5c99e30163148e3eb5f624f284))
+* **prompt:** write the result file once as the last action ([e891f7c](https://github.com/electric-dragon-80000v/pi-cowboy/commit/e891f7cec07e7d50ad16ba6f0131a0eecfc441da))
+
 ## [0.54.3](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.54.2...v0.54.3) (2026-12-17)
 
 
