@@ -223,10 +223,11 @@ function buildSteeringInstructions(): string {
 
 /**
  * Deliverable contract: the path the child writes to, in the wording the parent
- * reads back. Under `auto` the write is the submission, never a draft: the
- * parent announces the file as soon as it stops changing, so a report the child
- * proofreads and corrects after writing it arrives as a second report. Under
- * `manual` the path is still named but the write waits for an explicit request.
+ * reads back. Under `auto` the write is the submission, never a draft: it is
+ * written once when the task is done, and the parent announces the file as soon
+ * as it stops changing, so a report the child proofreads and corrects after
+ * writing it arrives as a second report. Under `manual` the path is still named
+ * but the write waits for an explicit request.
  */
 function buildResultInstruction(
   resultFile: string,
@@ -250,7 +251,7 @@ function buildResultInstruction(
     "When the task is done — every change committed, every check run — write your complete final answer, once, to the file:",
     resultFile,
     "",
-    "Update the file each time you make a commit so the orchestrator can follow progress; the final write is your last action. The parent session reads the file as your deliverable as soon as it stops changing, so an edit or a rewrite after it is announced to the parent as a separate report. Verify before you write, not after; then reply with a one-line confirmation.",
+    "That write is your last action. The parent session reads the file as your deliverable as soon as it stops changing, so an edit or a rewrite after it is announced to the parent as a separate report. Verify before you write, not after; then reply with a one-line confirmation.",
   ].join("\n");
 }
 

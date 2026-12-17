@@ -212,9 +212,10 @@ describe("buildSubagentSystemPrompt spawn contract", () => {
       "write your complete final answer, once, to the file:",
     );
     expect(prompt).toContain("/tmp/pi-cowboy/spawn-1/result.md");
-    expect(prompt).toContain("Update the file each time you make a commit");
+    // The file is written once, when the task is done, not updated as progress.
+    expect(prompt).not.toContain("Update the file each time");
     // The child is told what a post-write correction costs: a second report.
-    expect(prompt).toContain("the final write is your last action.");
+    expect(prompt).toContain("That write is your last action.");
     expect(prompt).toContain(
       "an edit or a rewrite after it is announced to the parent as a separate report",
     );
@@ -232,8 +233,8 @@ describe("buildSubagentSystemPrompt spawn contract", () => {
     );
     expect(prompt).not.toContain("asks for a report");
     // Auto's submission contract is what manual withholds.
-    expect(prompt).not.toContain("the final write is your last action.");
-    expect(prompt).not.toContain("Update the file each time you make a commit");
+    expect(prompt).not.toContain("That write is your last action.");
+    expect(prompt).not.toContain("Update the file each time");
     expect(prompt).not.toContain(
       "write your complete final answer, once, to the file:",
     );
