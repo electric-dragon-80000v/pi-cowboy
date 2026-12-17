@@ -205,22 +205,22 @@ describe("buildSubagentSystemPrompt spawn contract", () => {
     expect(prompt).not.toContain("## Worktree branch");
   });
 
-  it("makes the single final write the default, while allowing other instructions to override it", async () => {
+  it("makes the single final report the default, while allowing other instructions to override it", async () => {
     const { prompt } = await build();
 
-    expect(prompt).toContain("write your complete final answer to the file:");
-    expect(prompt).toContain("/tmp/pi-cowboy/spawn-1/result.md");
-    // The old per-commit update instruction is gone.
-    expect(prompt).not.toContain("Update the file each time");
     expect(prompt).toContain(
-      "By default, write this file once, when the task is done, and treat that write as final.",
+      "By default, write your complete final answer to the file below once, when your work is finished — every change committed, every check run:",
     );
+    expect(prompt).toContain("/tmp/pi-cowboy/spawn-1/result.md");
+    // The old per-commit update instruction and negative phrasing are gone.
+    expect(prompt).not.toContain("Update the file each time");
+    expect(prompt).not.toContain("Do not update it after each commit");
     expect(prompt).toContain(
-      "If other instructions in your prompt — agent instructions, project context, or orchestrator guidance — or a later steering message tells you to update the file as you go, follow that instead.",
+      "If other instructions in your prompt — agent instructions, project context, or orchestrator guidance — or a later steering message asks you to write or update the report as you go, follow that instruction.",
     );
     expect(prompt).not.toContain("That write is your last action.");
     expect(prompt).toContain(
-      "an edit or a rewrite after it is announced to the parent as a separate report",
+      "an edit or a rewrite after that is announced to the parent as a separate report",
     );
     expect(prompt).toContain("then reply with a one-line confirmation");
   });
@@ -236,10 +236,12 @@ describe("buildSubagentSystemPrompt spawn contract", () => {
     );
     expect(prompt).not.toContain("asks for a report");
     // Auto's submission contract is what manual withholds.
-    expect(prompt).not.toContain("By default, write this file once");
+    expect(prompt).not.toContain(
+      "By default, write your complete final answer",
+    );
     expect(prompt).not.toContain("Update the file each time");
     expect(prompt).not.toContain(
-      "write your complete final answer to the file:",
+      "write your complete final answer to the file below",
     );
   });
 
