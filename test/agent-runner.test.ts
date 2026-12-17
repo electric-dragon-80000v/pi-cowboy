@@ -934,7 +934,7 @@ describe("buildLaunchPlan orchestration guidance", () => {
     expect(system).toContain("Do not write that file on your own");
     expect(system).toContain("## Orchestrator Guidance");
     expect(system).toContain("Review your own diff before committing.");
-    expect(system).not.toContain("That write is your last action.");
+    expect(system).not.toContain("By default, write this file once");
     expect(system).not.toContain("Update the file each time");
   });
 });
@@ -1006,12 +1006,11 @@ describe("buildLaunchPlan system prompt split", () => {
     );
     expect(system).toContain("## Worktree branch");
     expect(system).toContain("`cow-fix-login-abc12345`");
-    expect(system).toContain(
-      "write your complete final answer, once, to the file:",
-    );
+    expect(system).toContain("write your complete final answer to the file:");
     expect(system).toContain(plan.launch.resultFile);
-    // The parent reads the deliverable back on this exact wording.
-    expect(system).toContain("That write is your last action.");
+    expect(system).toContain(
+      "By default, write this file once, when the task is done, and treat that write as final.",
+    );
     expect(system).not.toContain("Update the file each time");
     expect(readTask(plan)).toBe("do the task");
   });

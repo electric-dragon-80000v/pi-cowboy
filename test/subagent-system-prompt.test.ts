@@ -205,17 +205,20 @@ describe("buildSubagentSystemPrompt spawn contract", () => {
     expect(prompt).not.toContain("## Worktree branch");
   });
 
-  it("tells the subagent where to write the deliverable, and that the write is final", async () => {
+  it("makes the single final write the default, while allowing other instructions to override it", async () => {
     const { prompt } = await build();
 
-    expect(prompt).toContain(
-      "write your complete final answer, once, to the file:",
-    );
+    expect(prompt).toContain("write your complete final answer to the file:");
     expect(prompt).toContain("/tmp/pi-cowboy/spawn-1/result.md");
-    // The file is written once, when the task is done, not updated as progress.
+    // The old per-commit update instruction is gone.
     expect(prompt).not.toContain("Update the file each time");
-    // The child is told what a post-write correction costs: a second report.
-    expect(prompt).toContain("That write is your last action.");
+    expect(prompt).toContain(
+      "By default, write this file once, when the task is done, and treat that write as final.",
+    );
+    expect(prompt).toContain(
+      "If other instructions in your prompt — agent instructions, project context, or orchestrator guidance — or a later steering message tells you to update the file as you go, follow that instead.",
+    );
+    expect(prompt).not.toContain("That write is your last action.");
     expect(prompt).toContain(
       "an edit or a rewrite after it is announced to the parent as a separate report",
     );
@@ -233,10 +236,10 @@ describe("buildSubagentSystemPrompt spawn contract", () => {
     );
     expect(prompt).not.toContain("asks for a report");
     // Auto's submission contract is what manual withholds.
-    expect(prompt).not.toContain("That write is your last action.");
+    expect(prompt).not.toContain("By default, write this file once");
     expect(prompt).not.toContain("Update the file each time");
     expect(prompt).not.toContain(
-      "write your complete final answer, once, to the file:",
+      "write your complete final answer to the file:",
     );
   });
 
