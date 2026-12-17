@@ -1,3 +1,10 @@
+## [0.54.3](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.54.2...v0.54.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* style subagent result messages from a typed report kind ([394ad55](https://github.com/electric-dragon-80000v/pi-cowboy/commit/394ad550da0488c5c36ba92bbc424ab89e541dcf))
+
 ## [0.54.2](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.54.1...v0.54.2) (2026-12-16)
 
 
