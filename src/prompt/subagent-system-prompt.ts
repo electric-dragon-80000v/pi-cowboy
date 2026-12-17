@@ -224,7 +224,7 @@ function buildSteeringInstructions(): string {
 /**
  * Deliverable contract: the path the child writes to, in the wording the parent
  * reads back. Under `auto` the report is written once when the work is finished
- * by default, unless specified elsewhere. The parent announces the file as soon
+ * by default, unless otherwise specified. The parent announces the file as soon
  * as it stops changing, so a write the child proofreads and corrects after
  * writing it arrives as a second report. Under `manual` the path is still named
  * but the write waits for an explicit request.
