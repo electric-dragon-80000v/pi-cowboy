@@ -209,9 +209,9 @@ describe("buildSubagentSystemPrompt spawn contract", () => {
     const { prompt } = await build();
 
     expect(prompt).toContain(
-      "By default, write your answer to the result file once when your work is finished, unless otherwise specified elsewhere:",
+      "By default, write your answer to the result file once when your work is finished, unless otherwise specified elsewhere.",
     );
-    expect(prompt).toContain("/tmp/pi-cowboy/spawn-1/result.md");
+    expect(prompt).toContain("Result file: /tmp/pi-cowboy/spawn-1/result.md");
     // The old per-commit update instruction and negative phrasing are gone.
     expect(prompt).not.toContain("Update the file each time");
     expect(prompt).not.toContain("Do not update it after each commit");

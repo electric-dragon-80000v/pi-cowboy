@@ -248,8 +248,9 @@ function buildResultInstruction(
     "",
     "## Your report",
     "",
-    "By default, write your answer to the result file once when your work is finished, unless otherwise specified elsewhere:",
-    resultFile,
+    "By default, write your answer to the result file once when your work is finished, unless otherwise specified elsewhere.",
+    "",
+    `Result file: ${resultFile}`,
     "",
     "The parent session reads the file as your deliverable as soon as it stops changing, so an edit or a rewrite after that is announced to the parent as a separate report. Verify before you write, then reply with a one-line confirmation.",
   ].join("\n");
