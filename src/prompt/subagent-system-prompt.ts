@@ -224,11 +224,10 @@ function buildSteeringInstructions(): string {
 /**
  * Deliverable contract: the path the child writes to, in the wording the parent
  * reads back. Under `auto` the report is written once when the work is finished
- * by default, and other system-prompt sources (agent instructions, project
- * context, orchestrator guidance) or later steering can override it. The parent
- * announces the file as soon as it stops changing, so a write the child
- * proofreads and corrects after writing it arrives as a second report. Under
- * `manual` the path is still named but the write waits for an explicit request.
+ * by default, unless specified elsewhere. The parent announces the file as soon
+ * as it stops changing, so a write the child proofreads and corrects after
+ * writing it arrives as a second report. Under `manual` the path is still named
+ * but the write waits for an explicit request.
  */
 function buildResultInstruction(
   resultFile: string,
@@ -249,10 +248,10 @@ function buildResultInstruction(
     "",
     "## Your report",
     "",
-    "By default, write your complete final answer to the file below once, when your work is finished — every change committed, every check run:",
+    "By default, write your answer to the result file once when your work is finished, unless otherwise specified elsewhere:",
     resultFile,
     "",
-    "If other instructions in your prompt — agent instructions, project context, or orchestrator guidance — or a later steering message asks you to write or update the report as you go, follow that instruction. The parent session reads the file as your deliverable as soon as it stops changing, so an edit or a rewrite after that is announced to the parent as a separate report. Verify before you write, then reply with a one-line confirmation.",
+    "The parent session reads the file as your deliverable as soon as it stops changing, so an edit or a rewrite after that is announced to the parent as a separate report. Verify before you write, then reply with a one-line confirmation.",
   ].join("\n");
 }
 

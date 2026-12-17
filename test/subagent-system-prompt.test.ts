@@ -205,19 +205,18 @@ describe("buildSubagentSystemPrompt spawn contract", () => {
     expect(prompt).not.toContain("## Worktree branch");
   });
 
-  it("makes the single final report the default, while allowing other instructions to override it", async () => {
+  it("makes the single final report the default, without coupling to other prompt sections", async () => {
     const { prompt } = await build();
 
     expect(prompt).toContain(
-      "By default, write your complete final answer to the file below once, when your work is finished — every change committed, every check run:",
+      "By default, write your answer to the result file once when your work is finished, unless otherwise specified elsewhere:",
     );
     expect(prompt).toContain("/tmp/pi-cowboy/spawn-1/result.md");
     // The old per-commit update instruction and negative phrasing are gone.
     expect(prompt).not.toContain("Update the file each time");
     expect(prompt).not.toContain("Do not update it after each commit");
-    expect(prompt).toContain(
-      "If other instructions in your prompt — agent instructions, project context, or orchestrator guidance — or a later steering message asks you to write or update the report as you go, follow that instruction.",
-    );
+    expect(prompt).not.toContain("orchestrator guidance");
+    expect(prompt).not.toContain("every change committed");
     expect(prompt).not.toContain("That write is your last action.");
     expect(prompt).toContain(
       "an edit or a rewrite after that is announced to the parent as a separate report",
@@ -237,12 +236,9 @@ describe("buildSubagentSystemPrompt spawn contract", () => {
     expect(prompt).not.toContain("asks for a report");
     // Auto's submission contract is what manual withholds.
     expect(prompt).not.toContain(
-      "By default, write your complete final answer",
+      "By default, write your answer to the result file",
     );
     expect(prompt).not.toContain("Update the file each time");
-    expect(prompt).not.toContain(
-      "write your complete final answer to the file below",
-    );
   });
 
   it("keeps the orchestrator's guidance under manual", async () => {

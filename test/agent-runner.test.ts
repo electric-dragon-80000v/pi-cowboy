@@ -935,7 +935,7 @@ describe("buildLaunchPlan orchestration guidance", () => {
     expect(system).toContain("## Orchestrator Guidance");
     expect(system).toContain("Review your own diff before committing.");
     expect(system).not.toContain(
-      "By default, write your complete final answer",
+      "By default, write your answer to the result file",
     );
     expect(system).not.toContain("Update the file each time");
   });
@@ -1009,7 +1009,7 @@ describe("buildLaunchPlan system prompt split", () => {
     expect(system).toContain("## Worktree branch");
     expect(system).toContain("`cow-fix-login-abc12345`");
     expect(system).toContain(
-      "By default, write your complete final answer to the file below once, when your work is finished — every change committed, every check run:",
+      "By default, write your answer to the result file once when your work is finished, unless otherwise specified elsewhere:",
     );
     expect(system).toContain(plan.launch.resultFile);
     expect(system).not.toContain("Update the file each time");
