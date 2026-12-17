@@ -205,18 +205,21 @@ describe("buildSubagentSystemPrompt spawn contract", () => {
     expect(prompt).not.toContain("## Worktree branch");
   });
 
-  it("tells the subagent where to write the deliverable, and that the write is final", async () => {
+  it("makes the single final report the default, without coupling to other prompt sections", async () => {
     const { prompt } = await build();
 
     expect(prompt).toContain(
-      "write your complete final answer, once, to the file:",
+      "By default, write your answer to the result file once when your work is finished, unless otherwise specified elsewhere.",
     );
-    expect(prompt).toContain("/tmp/pi-cowboy/spawn-1/result.md");
-    expect(prompt).toContain("Update the file each time you make a commit");
-    // The child is told what a post-write correction costs: a second report.
-    expect(prompt).toContain("the final write is your last action.");
+    expect(prompt).toContain("Result file: /tmp/pi-cowboy/spawn-1/result.md");
+    // The old per-commit update instruction and negative phrasing are gone.
+    expect(prompt).not.toContain("Update the file each time");
+    expect(prompt).not.toContain("Do not update it after each commit");
+    expect(prompt).not.toContain("orchestrator guidance");
+    expect(prompt).not.toContain("every change committed");
+    expect(prompt).not.toContain("That write is your last action.");
     expect(prompt).toContain(
-      "an edit or a rewrite after it is announced to the parent as a separate report",
+      "an edit or a rewrite after that is announced to the parent as a separate report",
     );
     expect(prompt).toContain("then reply with a one-line confirmation");
   });
@@ -232,11 +235,10 @@ describe("buildSubagentSystemPrompt spawn contract", () => {
     );
     expect(prompt).not.toContain("asks for a report");
     // Auto's submission contract is what manual withholds.
-    expect(prompt).not.toContain("the final write is your last action.");
-    expect(prompt).not.toContain("Update the file each time you make a commit");
     expect(prompt).not.toContain(
-      "write your complete final answer, once, to the file:",
+      "By default, write your answer to the result file",
     );
+    expect(prompt).not.toContain("Update the file each time");
   });
 
   it("keeps the orchestrator's guidance under manual", async () => {
