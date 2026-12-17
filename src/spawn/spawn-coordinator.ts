@@ -23,6 +23,10 @@ import {
 } from "../agents/protocol.js";
 import { stallNotice } from "../agents/stall-notice.js";
 import {
+  settlementReportKind,
+  type SubagentReportKind,
+} from "../agents/subagent-report.js";
+import {
   type AdmissionResult,
   type TaskRegistry,
   findTaskDedup,
@@ -53,10 +57,11 @@ interface SpawnResult {
   spawn: AgentSpawn;
 }
 
-/** One agent's news: the message it becomes, and the notice a failed send shows. */
+/** One agent's news: the message it becomes, the notice a failed send shows, and the report kind the renderer colours it by. */
 interface News {
   readonly content: string;
   readonly fallback: string;
+  readonly kind: SubagentReportKind;
 }
 
 // --- Constants ---
@@ -302,11 +307,14 @@ export class SpawnCoordinator {
 
     const message = news(recipient);
     if (message === undefined) return;
-    const { content, fallback } = message;
-    const details = buildAgentDetails(spawn, {
-      includeRunInfo: true,
-      includeStatus: true,
-    });
+    const { content, fallback, kind } = message;
+    const details = {
+      ...buildAgentDetails(spawn, {
+        includeRunInfo: true,
+        includeStatus: true,
+      }),
+      report: kind,
+    };
 
     try {
       pi.sendMessage(
@@ -339,6 +347,7 @@ function settlementNews(spawn: Recipient): News {
   return {
     content: `${settledHeadline(spawn)}\n\n${formatResultContent(spawn)}`,
     fallback: `[Cowboy agent "${spawn.display.type}" ${lifecycleStatus(spawn.lifecycle)}] Result available`,
+    kind: settlementReportKind(spawn.lifecycle),
   };
 }
 
@@ -351,6 +360,7 @@ function followUpNews(spawn: Recipient, deliverable: string): News {
   return {
     content: `${headline}\n\n${deliverable}`,
     fallback: `${headline} New report available`,
+    kind: "follow-up",
   };
 }
 

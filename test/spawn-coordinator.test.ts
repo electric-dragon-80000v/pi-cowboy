@@ -381,10 +381,12 @@ describe("SpawnCoordinator completion nudges", () => {
 
       expect(sendMessage).toHaveBeenCalledTimes(2);
       expect(sendMessage.mock.calls[0]![0].content).toContain("the report");
+      expect(sendMessage.mock.calls[0]![0].details.report).toBe("completed");
       expect(sendMessage.mock.calls[1]![0].content).toContain(
         "reported again after settling",
       );
       expect(sendMessage.mock.calls[1]![0].content).toContain("more work");
+      expect(sendMessage.mock.calls[1]![0].details.report).toBe("follow-up");
     } finally {
       vi.useRealTimers();
     }
@@ -421,6 +423,31 @@ describe("SpawnCoordinator completion nudges", () => {
       coordinator.onAgentComplete(recipientOf(spawn));
       vi.advanceTimersByTime(NUDGE_WINDOW_MS);
       expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(sendMessage.mock.calls[0]![0].details.report).toBe("stopped");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("marks an errored settlement with the error report kind", async () => {
+    vi.useFakeTimers();
+    try {
+      const sendMessage = vi.fn();
+      getPiInstanceMock.mockReturnValue({ sendMessage });
+      const spawn = {
+        ...spawnedSpawn("errored", "fix-login-flow"),
+        lifecycle: {
+          phase: "settled",
+          startedAt: 1,
+          status: "error",
+          error: "boom",
+          completedAt: 2,
+        },
+      } as AgentSpawn;
+      const coordinator = new SpawnCoordinator(managerFor(spawn));
+      coordinator.onAgentComplete(recipientOf(spawn));
+      vi.advanceTimersByTime(NUDGE_WINDOW_MS);
+      expect(sendMessage.mock.calls[0]![0].details.report).toBe("error");
     } finally {
       vi.useRealTimers();
     }
@@ -460,6 +487,7 @@ describe("SpawnCoordinator completion nudges", () => {
         }),
         { deliverAs: "followUp", triggerTurn: true },
       );
+      expect(sendMessage.mock.calls[0]![0].details.report).toBe("follow-up");
     } finally {
       vi.useRealTimers();
     }
@@ -753,6 +781,7 @@ describe("SpawnCoordinator stall notices", () => {
       expect(sendMessage.mock.calls[0]![0].content).toContain(
         "Agent ID: bg-stall",
       );
+      expect(sendMessage.mock.calls[0]![0].details.report).toBe("stalled");
       expect(sendMessage).toHaveBeenCalledWith(
         expect.objectContaining({ customType: "subagent-result" }),
         { deliverAs: "followUp", triggerTurn: true },

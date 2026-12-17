@@ -2,6 +2,8 @@ import {
   getMarkdownTheme,
   keyHint,
   type MessageRenderer,
+  type ThemeBg,
+  type ThemeColor,
 } from "@earendil-works/pi-coding-agent";
 import {
   Box,
@@ -11,6 +13,46 @@ import {
   Text,
   type Component,
 } from "@earendil-works/pi-tui";
+import {
+  isSubagentReportKind,
+  type SubagentReportKind,
+} from "./subagent-report.js";
+
+/** The mark and colours of one report kind. */
+interface ReportStyle {
+  readonly icon: string;
+  readonly color: ThemeColor;
+  readonly background: ThemeBg;
+}
+
+/** One row per report kind, so a kind added to the union fails to compile until its style is chosen. */
+const REPORT_STYLE = {
+  completed: { icon: "✓", color: "success", background: "toolSuccessBg" },
+  "follow-up": {
+    icon: "✓",
+    color: "success",
+    background: "toolSuccessBg",
+  },
+  error: { icon: "✗", color: "error", background: "toolErrorBg" },
+  stopped: { icon: "■", color: "dim", background: "toolPendingBg" },
+  stalled: { icon: "!", color: "warning", background: "toolPendingBg" },
+} as const satisfies Record<SubagentReportKind, ReportStyle>;
+
+/** A message with no valid report kind, such as one written before the kind was kept, gets a neutral style. */
+const NEUTRAL_STYLE: ReportStyle = {
+  icon: "•",
+  color: "muted",
+  background: "customMessageBg",
+};
+
+/** Read the report kind from a message's details, or undefined when it is absent or unknown. */
+function reportKindOf(message: unknown): SubagentReportKind | undefined {
+  if (typeof message !== "object" || message === null) return undefined;
+  const details = (message as { details?: unknown }).details;
+  if (typeof details !== "object" || details === null) return undefined;
+  const report = (details as { report?: unknown }).report;
+  return isSubagentReportKind(report) ? report : undefined;
+}
 
 /** Collapsed reports show this many lines of the body before the expand hint. */
 const PREVIEW_LINES = 4;
@@ -72,11 +114,11 @@ export const renderSubagentResult: MessageRenderer = (
     separator < 0 ? content : content.slice(0, separator)
   ).trim();
   const report = separator < 0 ? "" : content.slice(separator + 2).trim();
-  const isError = /\b(error|stopped)\b/i.test(headline);
-  const icon = theme.fg(isError ? "error" : "success", isError ? "✗" : "✓");
+  const kind = reportKindOf(message);
+  const style = kind === undefined ? NEUTRAL_STYLE : REPORT_STYLE[kind];
+  const icon = theme.fg(style.color, style.icon);
   const heading = `${icon} ${theme.fg("toolTitle", theme.bold(headline || "Cowboy agent report"))}`;
-  const bg = (text: string): string =>
-    theme.bg(isError ? "toolErrorBg" : "toolSuccessBg", text);
+  const bg = (text: string): string => theme.bg(style.background, text);
   const panel = (child: Component): Component => {
     const box = new Box(0, 0, bg);
     box.addChild(child);

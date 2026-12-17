@@ -22,7 +22,7 @@ import { ensureStatusToolRegistered } from "./tool-status.js";
  */
 export function stallNotice(
   spawn: Recipient,
-): { content: string; fallback: string } | undefined {
+): { content: string; fallback: string; kind: "stalled" } | undefined {
   if (spawn.lifecycle.phase !== "stalled") return undefined;
   const cues = spawn.display.orchestration.cues;
   if (!cueDefined(cues, "stalled")) return undefined;
@@ -42,5 +42,9 @@ export function stallNotice(
       multiplexerId: getStore().multiplexer || BUILTIN_MULTIPLEXER,
     }),
   );
-  return { content: `${headline}\n\n${body}`, fallback: headline };
+  return {
+    content: `${headline}\n\n${body}`,
+    fallback: headline,
+    kind: "stalled",
+  };
 }
