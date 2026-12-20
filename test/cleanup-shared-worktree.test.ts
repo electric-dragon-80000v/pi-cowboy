@@ -104,8 +104,8 @@ class FakeHerdrWorld {
   private nextPane = 1;
 
   constructor(
-    private readonly checkoutPath: string,
-    private readonly branch: string,
+    checkoutPath: string,
+    branch: string,
     private readonly firstWorkspaceId = "w176",
   ) {
     // The checkout exists on disk but is not open yet: the owner's first
