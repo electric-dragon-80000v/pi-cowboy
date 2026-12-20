@@ -100,7 +100,7 @@ class FakeHerdrWorld {
 
   constructor(
     private readonly checkoutPath: string,
-    private readonly branch: string,
+    branch: string,
     private readonly firstWorkspaceId = "w176",
   ) {
     this.worktrees.push({ path: checkoutPath, branch });
