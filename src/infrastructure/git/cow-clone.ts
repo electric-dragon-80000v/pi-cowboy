@@ -98,7 +98,7 @@ export function missingCloneProgramReport(
   const label = PLATFORM_LABELS[platform] ?? platform;
   const named = missing
     .map((name) => {
-      const hint = CLONE_PROGRAM_HINTS[platform]?.[name];
+      const hint = CLONE_PROGRAM_HINTS[platform][name];
       return hint === undefined ? name : `${name}: ${hint}`;
     })
     .join(", ");
