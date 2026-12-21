@@ -1,3 +1,9 @@
+## [0.54.5](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.54.4...v0.54.5) (2026-12-21)
+
+### Bug Fixes
+
+* **docs:** project description ([d288da5](https://github.com/electric-dragon-80000v/pi-cowboy/commit/d288da5f1dab396e53237473429182592223a6db))
+
 ## [0.54.4](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.54.3...v0.54.4) (2026-12-17)
 
 
