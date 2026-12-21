@@ -250,7 +250,7 @@ importers:
         version: 21.3.0
       '@copilotkit/aimock':
         specifier: ^1.59.1
-        version: 1.59.1(vitest@5.0.3)
+        version: 1.59.2(vitest@5.0.3)
       '@semantic-release/changelog':
         specifier: ^8.0.0
         version: 8.0.0(@semantic-release/core@1.0.0(supports-color@7.2.0))
@@ -545,8 +545,8 @@ packages:
     resolution: {integrity: sha512-aalGyl7dbB5PArRebDIX43ZvBlXrYm9uWzGJ26t+4SzJVPsOuvfILGGbw5X4yX7i50YEmJ8zvbiWnqH/AAnZqg==}
     engines: {node: '>=22'}
 
-  '@copilotkit/aimock@1.59.1':
-    resolution: {integrity: sha512-Xj/T9BwBlr/z9fF35ysQgP41I7JNg3qzNySB+Hrorhje++4OAlpx3olWlwqAt65sL02CK3HZY87J+tIaF3WQ3w==}
+  '@copilotkit/aimock@1.59.2':
+    resolution: {integrity: sha512-eqi+9r9Psl4WNszL7JA11jrskF7vH57kkjbsLH0VgqBLeoCzpbZit23LyUMRp/1hngNXQfwxzVleBwtDWUO8wg==}
     engines: {node: '>=20.15.0'}
     hasBin: true
     peerDependencies:
@@ -3659,7 +3659,7 @@ snapshots:
 
   '@conventional-changelog/template@1.4.0': {}
 
-  '@copilotkit/aimock@1.59.1(vitest@5.0.3)':
+  '@copilotkit/aimock@1.59.2(vitest@5.0.3)':
     optionalDependencies:
       vitest: 5.0.3(@types/node@26.6.12)(@vitest/coverage-v8@5.0.3)(@vitest/ui@5.0.3)(vite@8.3.3(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
