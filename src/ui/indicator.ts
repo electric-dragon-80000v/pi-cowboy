@@ -3,7 +3,8 @@
  * of the screen while the extension is on, standing on his own row above a
  * green pasture, centred over its middle column. From 23 December to 1 January
  * the machine's calendar dresses the marker for the holidays — 🎅 in place of
- * the cowboy, 🎄 in place of every dropping. The pasture is the smallest
+ * the cowboy, 🎄 in place of every dropping, and red ground in place of the
+ * pasture's green. The pasture is the smallest
  * square of cells that can hold twice its stock — one 🐄 per working agent, one
  * 💤 per stalled one, and one dropping per agent that has ended and waits to be
  * cleaned up — so at least half of it is always empty. It is drawn only while
@@ -108,6 +109,21 @@ export const GRASS_RGB = "76;175;80";
 
 export function greenBackground(text: string): string {
   return `\x1b[48;2;${GRASS_RGB}m${text}\x1b[49m`;
+}
+
+/**
+ * The pasture's holiday ground: an explicit truecolor red, back to the
+ * terminal's own background afterwards, for the same reason as the green.
+ */
+export const HOLIDAY_PASTURE_RGB = "195;15;22";
+
+export function redBackground(text: string): string {
+  return `\x1b[48;2;${HOLIDAY_PASTURE_RGB}m${text}\x1b[49m`;
+}
+
+/** The pasture's ground: red during the holiday season, green otherwise. */
+export function pastureBackground(text: string, at: Date = new Date()): string {
+  return inHolidaySeason(at) ? redBackground(text) : greenBackground(text);
 }
 
 /** A random source: a fresh number in [0, 1) per call. */
@@ -818,7 +834,7 @@ function mountMarker(ui: ExtensionUIContext): void {
             tui,
             agentCounts,
             grazingEnabled,
-            greenBackground,
+            pastureBackground,
             Math.random,
           );
           marker.attachClose(() => done(marker));

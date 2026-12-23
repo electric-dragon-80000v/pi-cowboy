@@ -43,6 +43,9 @@ import {
   grazedPasture,
   greenBackground,
   GRASS_RGB,
+  HOLIDAY_PASTURE_RGB,
+  pastureBackground,
+  redBackground,
   hideExtensionIndicator,
   indicatorMarker,
   inHolidaySeason,
@@ -430,6 +433,18 @@ describe("the holiday season", () => {
   it("draws each seasonal marker as wide as the cell it stands in", () => {
     expect(visibleWidth("🎅")).toBe(visibleWidth(AGENT_MARKER));
     expect(visibleWidth("🎄")).toBe(visibleWidth(AGENT_MARKER));
+  });
+
+  it("paints the pasture red during the holiday season and green otherwise", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 24, 12));
+    expect(pastureBackground("cow")).toBe(
+      `\x1b[48;2;${HOLIDAY_PASTURE_RGB}mcow\x1b[49m`,
+    );
+    expect(redBackground("cow")).toBe(pastureBackground("cow"));
+
+    vi.setSystemTime(new Date(2026, 10, 24, 12));
+    expect(pastureBackground("cow")).toBe(greenBackground("cow"));
   });
 });
 
