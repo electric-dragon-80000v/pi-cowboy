@@ -1,3 +1,9 @@
+## [0.54.6](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.54.5...v0.54.6) (2026-12-23)
+
+### Bug Fixes
+
+* **pasture:** holiday color ([f2e0744](https://github.com/electric-dragon-80000v/pi-cowboy/commit/f2e07446990307496a4c88d7df553d666ba7b515))
+
 ## [0.54.5](https://github.com/electric-dragon-80000v/pi-cowboy/compare/v0.54.4...v0.54.5) (2026-12-21)
 
 ### Bug Fixes
